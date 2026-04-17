@@ -18,6 +18,8 @@
 <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
 <script src="https://unpkg.com/@babel/standalone@7.24.7/babel.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 
 <style>
   html, body {
@@ -461,43 +463,43 @@ const DEFAULT_HABITS = [
 
 const DEFAULT_WORKOUT = {
   0: { name: "완전 휴식", activities: [
-    { id: "sun1", name: "폼롤러 전신 스트레칭", detail: "15-20분 · 등, 햄스트링, 종아리" },
+    { id: "sun1", name: "폼롤러 전신 스트레칭", detail: "15-20분 · 등, 햄스트링, 종아리", description: "폼롤러 위에 부위를 얹고 천천히 구르기. 한 부위당 1~2분, 아픈 곳에서 10초 멈추기. 순서: 등 → 엉덩이 → 햄스트링 → 종아리 → 발바닥." },
   ]},
   1: { name: "등 + 후면 어깨", activities: [
-    { id: "mon0", name: "호수 트래킹", detail: "1시간 · 오전/낮" },
-    { id: "mon1", name: "랫풀다운", detail: "4세트 × 12회 · 광배근, 등 V라인" },
-    { id: "mon2", name: "시티드 로우", detail: "4세트 × 12회 · 등 두께" },
-    { id: "mon3", name: "페이스풀", detail: "3세트 × 15회 · 후면 어깨" },
-    { id: "mon4", name: "리버스 플라이", detail: "3세트 × 15회 · 라운드숄더 교정" },
-    { id: "mon5", name: "슈퍼맨", detail: "3세트 × 12회 · 척추 기립근" },
+    { id: "mon0", name: "호수 트래킹", detail: "1시간 · 오전/낮", description: "집 앞 호수를 한 바퀴 걷기. 약간 숨찰 정도의 페이스로 1시간. 팔을 크게 흔들며 걷기(어깨 가동성 + 유산소)." },
+    { id: "mon1", name: "랫풀다운", detail: "4세트 × 12회 · 광배근, 등 V라인", description: "헬스장 랫풀다운 머신. 어깨보다 넓게 바 잡고 가슴 위쪽으로 당기기. 반동 쓰지 말고 견갑골을 아래로 내리는 느낌. 등 V라인의 핵심 운동." },
+    { id: "mon2", name: "시티드 로우", detail: "4세트 × 12회 · 등 두께", description: "케이블 시티드 로우 머신. 손잡이를 배꼽 쪽으로 당기며 견갑골을 모음. 허리 펴고 앞으로 숙이지 말기. 등 가운데 두께 만드는 운동." },
+    { id: "mon3", name: "페이스풀", detail: "3세트 × 15회 · 후면 어깨", description: "케이블 높이 얼굴 높이로. 로프 잡고 얼굴 쪽으로 당기며 팔꿈치를 뒤로 열기. 승모근 말고 후면 어깨에 자극. 라운드숄더 교정의 핵심." },
+    { id: "mon4", name: "리버스 플라이", detail: "3세트 × 15회 · 라운드숄더 교정", description: "머신이나 덤벨로. 상체 앞으로 숙이고 양팔을 옆으로 벌려 들기. 날개뼈 모으는 느낌. 가벼운 중량으로 자세 집중." },
+    { id: "mon5", name: "슈퍼맨", detail: "3세트 × 12회 · 척추 기립근", description: "엎드려서 팔과 다리를 동시에 들어올리기(슈퍼맨처럼). 2초 유지 후 내리기. 허리보다는 엉덩이·등에 힘이 들어가야 함." },
   ]},
   2: { name: "필라테스 + 트래킹", activities: [
-    { id: "tue1", name: "호수 트래킹", detail: "1시간 · 오전/낮" },
-    { id: "tue2", name: "필라테스 1회", detail: "자세 교정 + 견갑골 안정" },
+    { id: "tue1", name: "호수 트래킹", detail: "1시간 · 오전/낮", description: "월요일과 동일. 숨찰 정도로 팔 크게 흔들며 1시간 걷기." },
+    { id: "tue2", name: "필라테스 1회", detail: "자세 교정 + 견갑골 안정", description: "1:1 또는 듀엣 수업. 강사에게 '자세 교정 + 견갑골 안정 + 골반 정렬 위주'로 요청하기. 그룹 수업은 디테일 부족." },
   ]},
   3: { name: "엉덩이 + 하체", activities: [
-    { id: "wed0", name: "가벼운 산책", detail: "30분 · 회복 목적" },
-    { id: "wed1", name: "힙 쓰러스트", detail: "4세트 × 12회 · 요가복 1순위" },
-    { id: "wed2", name: "루마니안 데드리프트", detail: "4세트 × 10회" },
-    { id: "wed3", name: "사이드 레그레이즈", detail: "3세트 × 15회 · Y존" },
-    { id: "wed4", name: "워킹 런지", detail: "3세트 × 12걸음" },
-    { id: "wed5", name: "카프 레이즈", detail: "3세트 × 20회" },
+    { id: "wed0", name: "가벼운 산책", detail: "30분 · 회복 목적", description: "회복 목적의 가벼운 산책. 숨차지 않을 정도로 편안하게 30분. 헬스장 가기 전 준비 운동 역할." },
+    { id: "wed1", name: "힙 쓰러스트", detail: "4세트 × 12회 · 요가복 1순위", description: "벤치에 어깨를 올리고 무릎 90도로 세우기. 엉덩이 위에 바벨(가벼운 것부터) 올리고 엉덩이를 위로 들어올리기. 정점에서 엉덩이 꽉 조이기 1초. 요가복 모델 1순위 운동 - 엉덩이 위쪽 발달." },
+    { id: "wed2", name: "루마니안 데드리프트", detail: "4세트 × 10회 · 햄스트링+엉덩이", description: "덤벨이나 바벨 잡고 서기. 무릎 살짝 굽히고 엉덩이를 뒤로 빼면서 상체 숙이기(허리는 직선). 햄스트링 늘어나는 느낌까지. 허리 둥글게 말리지 않게 주의. 반드시 유튜브 영상 먼저 보기!" },
+    { id: "wed3", name: "사이드 레그레이즈", detail: "3세트 × 15회 · Y존", description: "케이블 또는 밴드 이용. 발목에 밴드 걸고 옆으로 다리 들어올리기. 엉덩이 옆선(Y존) 만드는 운동. 상체가 반대로 기울지 않게." },
+    { id: "wed4", name: "워킹 런지", detail: "3세트 × 12걸음", description: "한 발씩 앞으로 크게 내딛으며 무릎 90도로 내려가기. 앞 무릎이 발끝을 넘지 않게. 12걸음 = 6걸음씩 두 번(좌우)." },
+    { id: "wed5", name: "카프 레이즈", detail: "3세트 × 20회", description: "까치발 서듯 발뒤꿈치 최대한 올리고 2초 유지 후 천천히 내리기. 헬스장에 카프 레이즈 머신 있으면 그거 사용. 종아리 모양 다듬기." },
   ]},
   4: { name: "필라테스 + 트래킹", activities: [
-    { id: "thu1", name: "호수 트래킹", detail: "1시간 · 오전/낮" },
-    { id: "thu2", name: "필라테스 1회", detail: "코어 + 골반 정렬" },
+    { id: "thu1", name: "호수 트래킹", detail: "1시간 · 오전/낮", description: "월·화요일과 동일." },
+    { id: "thu2", name: "필라테스 1회", detail: "코어 + 골반 정렬", description: "강사에게 '코어 안정 + 골반 정렬 디테일'로 요청. 화요일과 다른 부위 강조." },
   ]},
   5: { name: "코어 + 가슴/팔", activities: [
-    { id: "fri0", name: "호수 트래킹", detail: "1시간 · 오전/낮" },
-    { id: "fri1", name: "인클라인 푸시업", detail: "3세트 × 10회" },
-    { id: "fri2", name: "덤벨 플라이", detail: "3세트 × 12회" },
-    { id: "fri3", name: "트라이셉스 푸시다운", detail: "3세트 × 15회 · 팔뚝" },
-    { id: "fri4", name: "데드버그", detail: "3세트 × 10회" },
-    { id: "fri5", name: "사이드 플랭크", detail: "좌우 30초 × 3" },
+    { id: "fri0", name: "호수 트래킹", detail: "1시간 · 오전/낮", description: "평소와 동일 1시간 트래킹." },
+    { id: "fri1", name: "인클라인 푸시업", detail: "3세트 × 10회", description: "벤치나 박스(30~50cm 높이)에 손을 올리고 발은 바닥에 둔 상태로 푸시업. 일반 푸시업보다 쉬우면서 가슴 윗부분(쇄골 라인)에 집중됨. 팔꿈치가 어깨 옆으로 살짝 벌어지게." },
+    { id: "fri2", name: "덤벨 플라이", detail: "3세트 × 12회", description: "벤치에 누워 양손에 가벼운 덤벨. 팔꿈치 살짝 굽힌 채 양팔을 옆으로 벌렸다가 가슴 위에서 모으기. 가슴 모이는 느낌. 무거운 무게 X, 자세 중요." },
+    { id: "fri3", name: "트라이셉스 푸시다운", detail: "3세트 × 15회 · 팔뚝", description: "케이블 높이 위쪽. 로프나 바 잡고 팔꿈치를 옆구리에 고정한 상태로 아래로 밀기. 팔꿈치가 움직이면 안 됨. 팔뚝 뒷살(삼두근) 집중 운동." },
+    { id: "fri4", name: "데드버그", detail: "3세트 × 10회", description: "누워서 팔과 다리를 천장 방향으로. 반대쪽 팔·다리를 동시에 천천히 내리기(오른팔 + 왼다리). 허리가 바닥에 붙은 상태 유지. 복부 코어 안정화 운동." },
+    { id: "fri5", name: "사이드 플랭크", detail: "좌우 30초 × 3", description: "옆으로 누워 팔꿈치로 상체 받치고 엉덩이 들어올려 옆으로 된 플랭크 자세 유지. 몸이 일직선이 되게. 30초 버티기 → 반대쪽. 옆구리 라인 만들기." },
   ]},
   6: { name: "트래킹 + 콘텐츠 촬영", activities: [
-    { id: "sat1", name: "호수 트래킹", detail: "1시간" },
-    { id: "sat2", name: "사진/영상 촬영", detail: "요가복 또는 드레스 콘텐츠" },
+    { id: "sat1", name: "호수 트래킹", detail: "1시간", description: "콘텐츠 촬영 겸 트래킹. 요가복 입고 삼각대 설치해서 자동 촬영." },
+    { id: "sat2", name: "사진/영상 촬영", detail: "요가복 또는 드레스 콘텐츠", description: "계절별 다른 콘텐츠 기록용. 정면/측면/후면 4주마다 변화 비교 사진도 함께 찍기." },
   ]},
 };
 
@@ -546,10 +548,21 @@ function ModelPlan() {
   const [newGoalCategory, setNewGoalCategory] = useState("체형");
   const [showOrderHistory, setShowOrderHistory] = useState(false);
   const [editingExercise, setEditingExercise] = useState(null);
+  const [editExName, setEditExName] = useState("");
+  const [editExDetail, setEditExDetail] = useState("");
+  const [editExDesc, setEditExDesc] = useState("");
   const [showAddExercise, setShowAddExercise] = useState(false);
   const [newExName, setNewExName] = useState("");
   const [newExDetail, setNewExDetail] = useState("");
+  const [newExDesc, setNewExDesc] = useState("");
+  const [expandedExercise, setExpandedExercise] = useState(null);
   const [achievementBanner, setAchievementBanner] = useState(null);
+  
+  // 백업 관련
+  const [backups, setBackups] = useState([]);
+  const [lastBackupDate, setLastBackupDate] = useState(null);
+  const [importFileRef] = useState({ current: null });
+  const [backupMsg, setBackupMsg] = useState(null);
   
   const dateKey = fmtDate(today);
   const todayDay = today.getDay();
@@ -574,7 +587,36 @@ function ModelPlan() {
     async function load() {
       try { const d = await window.storage.get(`habits:${dateKey}`); if (d) setHabits(JSON.parse(d.value)); } catch (e) {}
       try { const d = await window.storage.get(`exercise:${dateKey}`); if (d) setExercises(JSON.parse(d.value)); } catch (e) {}
-      try { const d = await window.storage.get("routines:custom"); if (d) setRoutines(JSON.parse(d.value)); } catch (e) {}
+      try { 
+        const d = await window.storage.get("routines:custom"); 
+        if (d) {
+          let stored = JSON.parse(d.value);
+          let changed = false;
+          
+          // 마이그레이션: 기존 운동에 description이 없으면 기본값에서 가져와 채우기
+          Object.keys(stored).forEach(dayIdx => {
+            if (!stored[dayIdx] || !stored[dayIdx].activities) return;
+            const defaultDay = DEFAULT_WORKOUT[dayIdx];
+            if (!defaultDay) return;
+            
+            stored[dayIdx].activities = stored[dayIdx].activities.map(act => {
+              if (!act.description) {
+                const defaultAct = defaultDay.activities.find(d => d.id === act.id);
+                if (defaultAct && defaultAct.description) {
+                  changed = true;
+                  return { ...act, description: defaultAct.description };
+                }
+              }
+              return act;
+            });
+          });
+          
+          setRoutines(stored);
+          if (changed) {
+            await window.storage.set("routines:custom", JSON.stringify(stored));
+          }
+        }
+      } catch (e) {}
       try { 
         const d = await window.storage.get("habits:custom"); 
         if (d) {
@@ -730,12 +772,12 @@ function ModelPlan() {
     saveData("routines:custom", newRoutines);
   };
   
-  const editExercise = (dayIdx, exId, newName, newDetail) => {
+  const editExercise = (dayIdx, exId, newName, newDetail, newDesc) => {
     const newRoutines = { ...routines };
     newRoutines[dayIdx] = {
       ...newRoutines[dayIdx],
       activities: newRoutines[dayIdx].activities.map(a => 
-        a.id === exId ? { ...a, name: newName, detail: newDetail } : a
+        a.id === exId ? { ...a, name: newName, detail: newDetail, description: newDesc || "" } : a
       )
     };
     updateRoutines(newRoutines);
@@ -774,12 +816,18 @@ function ModelPlan() {
       ...newRoutines[selectedDay],
       activities: [
         ...newRoutines[selectedDay].activities,
-        { id: `custom-${uid()}`, name: newExName.trim(), detail: newExDetail.trim() || "" }
+        { 
+          id: `custom-${uid()}`, 
+          name: newExName.trim(), 
+          detail: newExDetail.trim() || "",
+          description: newExDesc.trim() || "",
+        }
       ]
     };
     updateRoutines(newRoutines);
     setNewExName("");
     setNewExDetail("");
+    setNewExDesc("");
     setShowAddExercise(false);
   };
   
@@ -868,6 +916,358 @@ function ModelPlan() {
     saveData("goals:list", newGoals);
   };
   
+  // ============ 백업 기능 ============
+  
+  // 현재 모든 데이터를 하나의 객체로 모으기
+  const collectAllData = async () => {
+    const allData = {};
+    try {
+      const result = await window.storage.list("");
+      if (result && result.keys) {
+        for (const key of result.keys) {
+          if (key.startsWith("_")) continue; // 내부 키 제외
+          const d = await window.storage.get(key);
+          if (d) allData[key] = d.value;
+        }
+      }
+    } catch (e) { console.warn("Collect error:", e); }
+    return allData;
+  };
+  
+  // 자동 백업 (앱 열 때 하루 1회)
+  useEffect(() => {
+    async function autoBackup() {
+      try {
+        const lastBackupData = await window.storage.get("_last_backup_date");
+        const lastDate = lastBackupData ? lastBackupData.value : null;
+        setLastBackupDate(lastDate);
+        
+        const backupsData = await window.storage.get("_backups_index");
+        let backupList = backupsData ? JSON.parse(backupsData.value) : [];
+        setBackups(backupList);
+        
+        // 오늘 이미 백업했으면 스킵
+        if (lastDate === dateKey) return;
+        
+        // 새 백업 만들기
+        const snapshot = await collectAllData();
+        const backupKey = `_backup:${dateKey}`;
+        await window.storage.set(backupKey, JSON.stringify(snapshot));
+        
+        // 인덱스 업데이트
+        backupList = backupList.filter(b => b.date !== dateKey); // 중복 제거
+        backupList.unshift({ date: dateKey, size: JSON.stringify(snapshot).length, keys: Object.keys(snapshot).length });
+        
+        // 30개 초과 시 오래된 것 삭제
+        if (backupList.length > 30) {
+          const toDelete = backupList.slice(30);
+          backupList = backupList.slice(0, 30);
+          for (const b of toDelete) {
+            try { await window.storage.delete(`_backup:${b.date}`); } catch (e) {}
+          }
+        }
+        
+        await window.storage.set("_backups_index", JSON.stringify(backupList));
+        await window.storage.set("_last_backup_date", dateKey);
+        
+        setBackups(backupList);
+        setLastBackupDate(dateKey);
+      } catch (e) { console.warn("Auto backup failed:", e); }
+    }
+    
+    // 3초 후 자동 백업 실행 (초기 로딩 완료 후)
+    const timer = setTimeout(autoBackup, 3000);
+    return () => clearTimeout(timer);
+  }, [dateKey]);
+  
+  // 수동 백업 - JSON 파일 다운로드
+  const exportBackup = async () => {
+    try {
+      const allData = await collectAllData();
+      const backup = {
+        version: "1.0",
+        exportedAt: new Date().toISOString(),
+        appName: "Eeun Health Manager",
+        keys: Object.keys(allData).length,
+        data: allData,
+      };
+      
+      const json = JSON.stringify(backup, null, 2);
+      const blob = new Blob([json], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      const fileName = `eeun-health-backup-${dateKey}.json`;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      
+      setBackupMsg({ type: "success", text: `✅ ${fileName} 다운로드 완료!` });
+      setTimeout(() => setBackupMsg(null), 4000);
+    } catch (e) {
+      setBackupMsg({ type: "error", text: `❌ 내보내기 실패: ${e.message}` });
+      setTimeout(() => setBackupMsg(null), 4000);
+    }
+  };
+  
+  // 복원 - JSON 파일 업로드
+  const importBackup = async (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+    
+    try {
+      const text = await file.text();
+      const backup = JSON.parse(text);
+      
+      if (!backup.data || typeof backup.data !== "object") {
+        throw new Error("올바른 백업 파일이 아닙니다");
+      }
+      
+      const keyCount = Object.keys(backup.data).length;
+      const exportDate = backup.exportedAt ? new Date(backup.exportedAt).toLocaleDateString("ko-KR") : "알 수 없음";
+      
+      if (!confirm(`이 백업 파일로 복원하시겠어요?\n\n📅 백업 날짜: ${exportDate}\n📦 항목 수: ${keyCount}개\n\n⚠️ 현재 데이터를 덮어씁니다!`)) {
+        event.target.value = "";
+        return;
+      }
+      
+      for (const [key, value] of Object.entries(backup.data)) {
+        await window.storage.set(key, value);
+      }
+      
+      setBackupMsg({ type: "success", text: `✅ ${keyCount}개 항목 복원 완료! 새로고침 중...` });
+      setTimeout(() => {
+        window.location.reload();
+      }, 1500);
+    } catch (e) {
+      setBackupMsg({ type: "error", text: `❌ 복원 실패: ${e.message}` });
+      setTimeout(() => setBackupMsg(null), 4000);
+    }
+    
+    event.target.value = "";
+  };
+  
+  // 스냅샷에서 복원
+  const restoreFromSnapshot = async (date) => {
+    if (!confirm(`${date} 백업으로 복원하시겠어요?\n\n⚠️ 현재 데이터를 덮어씁니다!`)) return;
+    
+    try {
+      const snapshotData = await window.storage.get(`_backup:${date}`);
+      if (!snapshotData) throw new Error("백업을 찾을 수 없어요");
+      
+      const data = JSON.parse(snapshotData.value);
+      for (const [key, value] of Object.entries(data)) {
+        await window.storage.set(key, value);
+      }
+      
+      setBackupMsg({ type: "success", text: `✅ ${date} 백업으로 복원 완료! 새로고침 중...` });
+      setTimeout(() => { window.location.reload(); }, 1500);
+    } catch (e) {
+      setBackupMsg({ type: "error", text: `❌ 복원 실패: ${e.message}` });
+      setTimeout(() => setBackupMsg(null), 4000);
+    }
+  };
+  
+  // 지금 바로 백업 (수동)
+  const manualSnapshot = async () => {
+    try {
+      const snapshot = await collectAllData();
+      const backupKey = `_backup:${dateKey}`;
+      await window.storage.set(backupKey, JSON.stringify(snapshot));
+      
+      let backupList = [...backups];
+      backupList = backupList.filter(b => b.date !== dateKey);
+      backupList.unshift({ 
+        date: dateKey, 
+        size: JSON.stringify(snapshot).length, 
+        keys: Object.keys(snapshot).length 
+      });
+      if (backupList.length > 30) backupList = backupList.slice(0, 30);
+      
+      await window.storage.set("_backups_index", JSON.stringify(backupList));
+      await window.storage.set("_last_backup_date", dateKey);
+      
+      setBackups(backupList);
+      setLastBackupDate(dateKey);
+      setBackupMsg({ type: "success", text: "✅ 지금 시점으로 백업 저장됨!" });
+      setTimeout(() => setBackupMsg(null), 3000);
+    } catch (e) {
+      setBackupMsg({ type: "error", text: `❌ 백업 실패: ${e.message}` });
+      setTimeout(() => setBackupMsg(null), 4000);
+    }
+  };
+  
+  // ============ PDF 보고서 ============
+  const [reportPeriod, setReportPeriod] = useState("month"); // "week" | "month" | "all"
+  const [showReportPreview, setShowReportPreview] = useState(false);
+  const [generatingPdf, setGeneratingPdf] = useState(false);
+  
+  // 기간별 데이터 계산
+  const getReportData = () => {
+    const now = new Date();
+    let startDate, label;
+    
+    if (reportPeriod === "week") {
+      startDate = new Date();
+      startDate.setDate(startDate.getDate() - 6);
+      label = "지난 7일";
+    } else if (reportPeriod === "month") {
+      startDate = new Date(now.getFullYear(), now.getMonth(), 1);
+      label = `${now.getFullYear()}년 ${now.getMonth() + 1}월`;
+    } else {
+      const allDates = Object.keys(exerciseSummary).sort();
+      startDate = allDates.length > 0 ? new Date(allDates[0]) : new Date();
+      label = "전체 기간";
+    }
+    
+    const startKey = fmtDate(startDate);
+    
+    // 해당 기간 데이터
+    const periodEx = Object.entries(exerciseSummary).filter(([d]) => d >= startKey);
+    const periodHab = Object.entries(habitSummary).filter(([d]) => d >= startKey);
+    
+    const totalExCount = periodEx.reduce((s, [, c]) => s + c, 0);
+    const activeExDays = periodEx.filter(([, c]) => c > 0).length;
+    const totalDays = Math.max(1, Math.ceil((now - startDate) / 86400000) + 1);
+    
+    const totalHabCount = periodHab.reduce((s, [, c]) => s + c, 0);
+    const activeHabDays = periodHab.filter(([, c]) => c > 0).length;
+    const avgHabit = activeHabDays > 0 ? (totalHabCount / activeHabDays).toFixed(1) : 0;
+    
+    // 연속 일수 (해당 기간)
+    const periodDates = periodEx.map(([d]) => d).sort();
+    let maxStreak = 0, curStreak = 0;
+    for (let i = 0; i < periodDates.length; i++) {
+      if (i === 0) curStreak = 1;
+      else {
+        const diff = (new Date(periodDates[i]) - new Date(periodDates[i-1])) / 86400000;
+        if (diff === 1) curStreak++;
+        else curStreak = 1;
+      }
+      maxStreak = Math.max(maxStreak, curStreak);
+    }
+    
+    // 요일별 패턴
+    const dayPattern = [0,0,0,0,0,0,0];
+    periodEx.forEach(([d, c]) => {
+      if (c > 0) dayPattern[new Date(d).getDay()]++;
+    });
+    
+    // 습관별 정착도
+    const habitStats = habitsList.map(habit => {
+      let count = 0;
+      Object.entries(habitDetails).forEach(([date, ids]) => {
+        if (date >= startKey && ids.includes(habit.id)) count++;
+      });
+      return { ...habit, count, percent: Math.round(count / totalDays * 100) };
+    }).sort((a, b) => b.percent - a.percent);
+    
+    // 달성한 목표 (해당 기간)
+    const periodGoals = goals.filter(g => g.achieved && g.achievedDate && g.achievedDate >= startKey);
+    
+    // 주문 내역
+    const periodOrders = orderHistory.filter(o => o.date >= startKey);
+    
+    return {
+      label,
+      startDate: startKey,
+      endDate: dateKey,
+      totalDays,
+      exercise: {
+        total: totalExCount,
+        activeDays: activeExDays,
+        percentage: Math.round(activeExDays / totalDays * 100),
+        maxStreak,
+      },
+      habits: {
+        total: totalHabCount,
+        activeDays: activeHabDays,
+        avg: avgHabit,
+        stats: habitStats,
+      },
+      dayPattern,
+      goals: {
+        total: goals.length,
+        achieved: goals.filter(g => g.achieved).length,
+        periodAchieved: periodGoals,
+      },
+      orders: periodOrders,
+    };
+  };
+  
+  // PDF 생성
+  const generatePDF = async () => {
+    setGeneratingPdf(true);
+    try {
+      const element = document.getElementById("pdf-report-content");
+      if (!element) throw new Error("보고서 요소를 찾을 수 없어요");
+      
+      // 스타일 적용을 위해 잠시 표시
+      element.style.position = "fixed";
+      element.style.top = "0";
+      element.style.left = "0";
+      element.style.zIndex = "-1";
+      element.style.opacity = "1";
+      element.style.display = "block";
+      
+      await new Promise(r => setTimeout(r, 100));
+      
+      const canvas = await html2canvas(element, {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: "#ffffff",
+        logging: false,
+      });
+      
+      element.style.position = "";
+      element.style.top = "";
+      element.style.left = "";
+      element.style.zIndex = "";
+      element.style.opacity = "";
+      element.style.display = "";
+      
+      const { jsPDF } = window.jspdf;
+      const pdf = new jsPDF({
+        orientation: "portrait",
+        unit: "mm",
+        format: "a4",
+      });
+      
+      const pdfWidth = pdf.internal.pageSize.getWidth();
+      const pdfHeight = pdf.internal.pageSize.getHeight();
+      const imgWidth = pdfWidth;
+      const imgHeight = (canvas.height * imgWidth) / canvas.width;
+      
+      let heightLeft = imgHeight;
+      let position = 0;
+      
+      pdf.addImage(canvas.toDataURL("image/png"), "PNG", 0, position, imgWidth, imgHeight);
+      heightLeft -= pdfHeight;
+      
+      while (heightLeft > 0) {
+        position = heightLeft - imgHeight;
+        pdf.addPage();
+        pdf.addImage(canvas.toDataURL("image/png"), "PNG", 0, position, imgWidth, imgHeight);
+        heightLeft -= pdfHeight;
+      }
+      
+      const reportData = getReportData();
+      const fileName = `eeun-health-report-${reportData.label.replace(/\s/g, "-")}-${dateKey}.pdf`;
+      pdf.save(fileName);
+      
+      setBackupMsg({ type: "success", text: `✅ ${fileName} 다운로드 완료!` });
+      setTimeout(() => setBackupMsg(null), 4000);
+    } catch (e) {
+      console.error(e);
+      setBackupMsg({ type: "error", text: `❌ PDF 생성 실패: ${e.message}` });
+      setTimeout(() => setBackupMsg(null), 4000);
+    } finally {
+      setGeneratingPdf(false);
+    }
+  };
+  
   // 계산
   const todayWorkout = routines[selectedDay] || DEFAULT_WORKOUT[selectedDay];
   const todayHabitsCompleted = habitsList.filter(h => habits[h.id]).length;
@@ -913,6 +1313,7 @@ function ModelPlan() {
     { id: "insights", label: "인사이트", icon: BarChart3 },
     { id: "goals", label: "목표", icon: Target },
     { id: "diet", label: "식단", icon: Utensils },
+    { id: "settings", label: "설정", icon: RotateCcw },
   ];
   
   const heatColor = (count) => {
@@ -1117,6 +1518,28 @@ function ModelPlan() {
         {activeTab === "today" && (
           <div className="space-y-5">
             
+            {/* 오늘 날짜 카드 */}
+            <div className="bg-gradient-to-br from-rose-700 to-rose-900 rounded-2xl p-5 text-white shadow-sm">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-xs text-rose-100 uppercase tracking-wider mb-1">오늘</div>
+                  <div className="text-2xl font-light leading-tight">
+                    {today.getMonth() + 1}월 {today.getDate()}일
+                  </div>
+                  <div className="text-sm text-rose-100 mt-1">
+                    {today.getFullYear()}년 · {DAY_NAMES[todayDay]}요일
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-[10px] text-rose-100 uppercase tracking-wider mb-1">진행</div>
+                  <div className="text-3xl font-light">
+                    {todayExCompleted + todayHabitsCompleted}
+                    <span className="text-sm text-rose-200">/{todayWorkout.activities.length + habitsList.length}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            
             {/* 30일 히트맵 */}
             <div className="bg-white rounded-2xl p-5 border border-stone-200">
               <div className="flex items-center justify-between mb-3">
@@ -1235,23 +1658,28 @@ function ModelPlan() {
                     return (
                       <div key={activity.id} className="p-4 bg-stone-50 space-y-2">
                         <input
-                          defaultValue={activity.name}
-                          id={`name-${activity.id}`}
+                          value={editExName}
+                          onChange={(e) => setEditExName(e.target.value)}
                           className="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg"
                           placeholder="운동 이름"
                         />
                         <input
-                          defaultValue={activity.detail}
-                          id={`detail-${activity.id}`}
+                          value={editExDetail}
+                          onChange={(e) => setEditExDetail(e.target.value)}
                           className="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg"
                           placeholder="세트 × 횟수, 설명"
+                        />
+                        <textarea
+                          value={editExDesc}
+                          onChange={(e) => setEditExDesc(e.target.value)}
+                          className="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg resize-none"
+                          placeholder="상세 설명 (선택) - 어떻게 하는 운동인지"
+                          rows={3}
                         />
                         <div className="flex gap-2">
                           <button
                             onClick={() => {
-                              const name = document.getElementById(`name-${activity.id}`).value;
-                              const detail = document.getElementById(`detail-${activity.id}`).value;
-                              editExercise(selectedDay, activity.id, name, detail);
+                              editExercise(selectedDay, activity.id, editExName, editExDetail, editExDesc);
                               setEditingExercise(null);
                             }}
                             className="flex-1 bg-rose-700 text-white text-xs py-2 rounded-lg"
@@ -1267,53 +1695,102 @@ function ModelPlan() {
                   }
                   
                   return (
-                    <div key={activity.id} className="px-5 py-3.5 flex items-start gap-3">
-                      <button
-                        onClick={() => isToday && !editMode && toggleExercise(activity.id)}
-                        disabled={!isToday || editMode}
-                        className={`mt-0.5 w-5 h-5 rounded-md border-2 flex items-center justify-center flex-shrink-0 ${
-                          checked ? "bg-rose-700 border-rose-700" : "border-stone-300 bg-white"
-                        } ${(!isToday || editMode) ? "opacity-60" : ""}`}
-                      >
-                        {checked && <Check size={12} className="text-white" strokeWidth={3} />}
-                      </button>
-                      <div className="flex-1">
-                        <div className={`font-medium text-sm ${checked && !editMode ? "text-stone-400 line-through" : "text-stone-900"}`}>
-                          {activity.name}
-                        </div>
-                        <div className="text-xs text-stone-500 mt-0.5">{activity.detail}</div>
-                        
-                        {editMode && (
-                          <div className="mt-2 flex items-center gap-2 flex-wrap">
-                            <button
-                              onClick={() => setEditingExercise(activity.id)}
-                              className="text-xs px-2 py-1 bg-stone-100 rounded-md flex items-center gap-1"
-                            >
-                              <Pencil size={11} /> 수정
-                            </button>
-                            <select
-                              value=""
-                              onChange={(e) => {
-                                if (e.target.value !== "") {
-                                  moveExercise(selectedDay, activity.id, parseInt(e.target.value));
-                                }
-                              }}
-                              className="text-xs px-2 py-1 bg-stone-100 rounded-md border-0"
-                            >
-                              <option value="">→ 이동</option>
-                              {DAY_NAMES.map((d, i) => i !== selectedDay && (
-                                <option key={i} value={i}>{d}요일</option>
-                              ))}
-                            </select>
-                            <button
-                              onClick={() => deleteExercise(selectedDay, activity.id)}
-                              className="text-xs px-2 py-1 bg-rose-50 text-rose-700 rounded-md flex items-center gap-1"
-                            >
-                              <Trash2 size={11} /> 삭제
-                            </button>
+                    <div key={activity.id}>
+                      <div className="px-5 py-3.5 flex items-start gap-3">
+                        <button
+                          onClick={() => isToday && !editMode && toggleExercise(activity.id)}
+                          disabled={!isToday || editMode}
+                          className={`mt-0.5 w-5 h-5 rounded-md border-2 flex items-center justify-center flex-shrink-0 ${
+                            checked ? "bg-rose-700 border-rose-700" : "border-stone-300 bg-white"
+                          } ${(!isToday || editMode) ? "opacity-60" : ""}`}
+                        >
+                          {checked && <Check size={12} className="text-white" strokeWidth={3} />}
+                        </button>
+                        <div className="flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <div className={`font-medium text-sm ${checked && !editMode ? "text-stone-400 line-through" : "text-stone-900"}`}>
+                              {activity.name}
+                            </div>
+                            
+                            {!editMode && activity.description && (
+                              <button
+                                onClick={() => setExpandedExercise(expandedExercise === activity.id ? null : activity.id)}
+                                className="text-[10px] text-rose-700 bg-rose-50 px-2 py-0.5 rounded-full hover:bg-rose-100"
+                              >
+                                {expandedExercise === activity.id ? "▲ 접기" : "? 설명"}
+                              </button>
+                            )}
+                            
+                            {!editMode && (
+                              <a
+                                href={`https://www.youtube.com/results?search_query=${encodeURIComponent(activity.name + " 하는 법")}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[10px] text-rose-700 bg-amber-50 px-2 py-0.5 rounded-full hover:bg-amber-100 flex items-center gap-0.5"
+                              >
+                                🎥 영상
+                              </a>
+                            )}
                           </div>
-                        )}
+                          <div className="text-xs text-stone-500 mt-0.5">{activity.detail}</div>
+                          
+                          {editMode && (
+                            <div className="mt-2 flex items-center gap-2 flex-wrap">
+                              <button
+                                onClick={() => {
+                                  setEditingExercise(activity.id);
+                                  setEditExName(activity.name);
+                                  setEditExDetail(activity.detail);
+                                  setEditExDesc(activity.description || "");
+                                }}
+                                className="text-xs px-2 py-1 bg-stone-100 rounded-md flex items-center gap-1"
+                              >
+                                <Pencil size={11} /> 수정
+                              </button>
+                              <select
+                                value=""
+                                onChange={(e) => {
+                                  if (e.target.value !== "") {
+                                    moveExercise(selectedDay, activity.id, parseInt(e.target.value));
+                                  }
+                                }}
+                                className="text-xs px-2 py-1 bg-stone-100 rounded-md border-0"
+                              >
+                                <option value="">→ 이동</option>
+                                {DAY_NAMES.map((d, i) => i !== selectedDay && (
+                                  <option key={i} value={i}>{d}요일</option>
+                                ))}
+                              </select>
+                              <button
+                                onClick={() => deleteExercise(selectedDay, activity.id)}
+                                className="text-xs px-2 py-1 bg-rose-50 text-rose-700 rounded-md flex items-center gap-1"
+                              >
+                                <Trash2 size={11} /> 삭제
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </div>
+                      
+                      {/* 설명 펼쳐짐 */}
+                      {expandedExercise === activity.id && activity.description && !editMode && (
+                        <div className="px-5 pb-3 pt-0">
+                          <div className="bg-rose-50/50 border border-rose-100 rounded-lg p-3 text-xs text-stone-700 leading-relaxed">
+                            <div className="font-medium text-rose-700 mb-1">📝 어떻게 하는지</div>
+                            {activity.description}
+                            <div className="mt-2 pt-2 border-t border-rose-100">
+                              <a
+                                href={`https://www.youtube.com/results?search_query=${encodeURIComponent(activity.name + " 하는 법")}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-rose-700 hover:underline inline-flex items-center gap-1"
+                              >
+                                🎥 유튜브에서 영상 보기 →
+                              </a>
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -1334,11 +1811,23 @@ function ModelPlan() {
                           placeholder="세트 × 횟수, 설명"
                           className="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg"
                         />
+                        <textarea
+                          value={newExDesc}
+                          onChange={(e) => setNewExDesc(e.target.value)}
+                          placeholder="상세 설명 (선택) - 어떻게 하는 운동인지"
+                          className="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg resize-none"
+                          rows={2}
+                        />
                         <div className="flex gap-2">
                           <button onClick={addExercise} className="flex-1 bg-rose-700 text-white text-xs py-2 rounded-lg">
                             추가
                           </button>
-                          <button onClick={() => setShowAddExercise(false)} className="px-4 text-xs text-stone-500">
+                          <button onClick={() => {
+                            setShowAddExercise(false);
+                            setNewExName("");
+                            setNewExDetail("");
+                            setNewExDesc("");
+                          }} className="px-4 text-xs text-stone-500">
                             취소
                           </button>
                         </div>
@@ -2273,6 +2762,476 @@ function ModelPlan() {
           </div>
         )}
         
+        {/* SETTINGS TAB */}
+        {activeTab === "settings" && (
+          <div className="space-y-5">
+            
+            {/* 백업 메시지 */}
+            {backupMsg && (
+              <div className={`rounded-2xl p-4 border ${
+                backupMsg.type === "success" 
+                  ? "bg-emerald-50 border-emerald-200 text-emerald-800" 
+                  : "bg-rose-50 border-rose-200 text-rose-800"
+              }`}>
+                <div className="text-sm">{backupMsg.text}</div>
+              </div>
+            )}
+            
+            {/* PDF 보고서 */}
+            <div className="bg-white rounded-2xl p-5 border border-stone-200">
+              <h2 className="font-medium text-stone-900 mb-3 flex items-center gap-2">
+                <Package size={16} className="text-rose-700" />
+                PDF 보고서 생성
+              </h2>
+              <div className="text-xs text-stone-500 mb-4">
+                PT 트레이너, 필라테스 강사, 의사에게 공유할 수 있는 예쁜 리포트
+              </div>
+              
+              {/* 기간 선택 */}
+              <div className="text-xs font-medium text-stone-700 mb-2">기간 선택</div>
+              <div className="grid grid-cols-3 gap-2 mb-4">
+                {[
+                  { id: "week", label: "지난 7일" },
+                  { id: "month", label: "이번 달" },
+                  { id: "all", label: "전체" },
+                ].map(p => (
+                  <button
+                    key={p.id}
+                    onClick={() => setReportPeriod(p.id)}
+                    className={`py-2.5 rounded-xl text-sm transition-all ${
+                      reportPeriod === p.id 
+                        ? "bg-rose-700 text-white" 
+                        : "bg-stone-100 text-stone-600"
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+              
+              <div className="space-y-2">
+                <button
+                  onClick={() => setShowReportPreview(true)}
+                  className="w-full bg-stone-100 text-stone-700 py-3 rounded-xl text-sm font-medium flex items-center justify-center gap-2 hover:bg-stone-200"
+                >
+                  👁️ 보고서 미리보기
+                </button>
+                <button
+                  onClick={generatePDF}
+                  disabled={generatingPdf}
+                  className="w-full bg-rose-700 text-white py-3 rounded-xl text-sm font-medium flex items-center justify-center gap-2 active:bg-rose-800 disabled:opacity-60"
+                >
+                  {generatingPdf ? (
+                    <>⏳ PDF 생성 중...</>
+                  ) : (
+                    <>📄 PDF로 다운로드</>
+                  )}
+                </button>
+              </div>
+              
+              <div className="mt-3 text-xs text-stone-600 bg-amber-50 border border-amber-100 rounded-lg p-3">
+                💡 PDF에는 운동/습관 통계, 달성 목표, 요일별 패턴이 모두 담겨요
+              </div>
+            </div>
+            
+            {/* 자동 백업 상태 */}
+            <div className="bg-white rounded-2xl p-5 border border-stone-200">
+              <h2 className="font-medium text-stone-900 mb-3 flex items-center gap-2">
+                <Cloud size={16} className="text-rose-700" />
+                자동 백업 상태
+              </h2>
+              
+              <div className="bg-stone-50 rounded-xl p-4 space-y-2">
+                <div className="flex justify-between items-center">
+                  <span className="text-xs text-stone-500">최근 백업</span>
+                  <span className="text-sm font-medium text-stone-900">
+                    {lastBackupDate || "없음"}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-xs text-stone-500">저장된 스냅샷</span>
+                  <span className="text-sm font-medium text-stone-900">
+                    {backups.length}개 / 30개
+                  </span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-xs text-stone-500">자동 백업 주기</span>
+                  <span className="text-sm font-medium text-stone-900">매일 1회</span>
+                </div>
+              </div>
+              
+              <div className="mt-3 text-xs text-stone-600 bg-emerald-50 border border-emerald-100 rounded-lg p-3">
+                ✅ 앱을 열면 하루 1번 자동으로 백업돼요. 최근 30일치가 보관돼요.
+              </div>
+              
+              <button
+                onClick={manualSnapshot}
+                className="mt-3 w-full bg-stone-100 text-stone-700 py-2.5 rounded-xl text-sm font-medium flex items-center justify-center gap-2 hover:bg-stone-200"
+              >
+                <RotateCcw size={14} />
+                지금 바로 스냅샷 저장
+              </button>
+            </div>
+            
+            {/* 수동 내보내기/가져오기 */}
+            <div className="bg-white rounded-2xl p-5 border border-stone-200">
+              <h2 className="font-medium text-stone-900 mb-3 flex items-center gap-2">
+                <Package size={16} className="text-rose-700" />
+                파일로 백업 / 복원
+              </h2>
+              <div className="text-xs text-stone-500 mb-4">
+                JSON 파일로 내보내서 컴퓨터나 구글 드라이브에 안전하게 보관할 수 있어요.
+              </div>
+              
+              <div className="space-y-2">
+                <button
+                  onClick={exportBackup}
+                  className="w-full bg-rose-700 text-white py-3 rounded-xl text-sm font-medium flex items-center justify-center gap-2 active:bg-rose-800"
+                >
+                  <Package size={16} />
+                  JSON 파일로 내보내기
+                </button>
+                
+                <label className="w-full bg-stone-100 text-stone-700 py-3 rounded-xl text-sm font-medium flex items-center justify-center gap-2 cursor-pointer hover:bg-stone-200">
+                  <RotateCcw size={16} />
+                  JSON 파일에서 가져오기
+                  <input
+                    type="file"
+                    accept=".json,application/json"
+                    onChange={importBackup}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+              
+              <div className="mt-3 text-xs text-stone-600 bg-amber-50 border border-amber-100 rounded-lg p-3">
+                💡 <b>권장</b>: 월 1회 파일 내보내기 → 구글 드라이브에 저장
+              </div>
+            </div>
+            
+            {/* 스냅샷 히스토리 */}
+            <div className="bg-white rounded-2xl p-5 border border-stone-200">
+              <h2 className="font-medium text-stone-900 mb-3 flex items-center gap-2">
+                <CalIcon size={16} className="text-rose-700" />
+                백업 스냅샷 ({backups.length})
+              </h2>
+              <div className="text-xs text-stone-500 mb-4">
+                각 스냅샷으로 되돌릴 수 있어요. 실수로 데이터 지워도 복구 가능!
+              </div>
+              
+              {backups.length === 0 ? (
+                <div className="text-center py-8 text-xs text-stone-400">
+                  아직 백업이 없어요.<br/>앱을 계속 사용하면 매일 자동으로 쌓여요.
+                </div>
+              ) : (
+                <div className="space-y-1.5 max-h-96 overflow-y-auto">
+                  {backups.map((backup, idx) => (
+                    <div 
+                      key={backup.date}
+                      className="flex items-center gap-3 p-3 rounded-lg border border-stone-200 hover:border-rose-200 transition-colors"
+                    >
+                      <div className="flex-1">
+                        <div className="text-sm font-medium text-stone-900">
+                          {backup.date}
+                          {idx === 0 && <span className="ml-2 text-[10px] text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded-full">최근</span>}
+                        </div>
+                        <div className="text-xs text-stone-500 mt-0.5">
+                          {backup.keys}개 항목 · {(backup.size / 1024).toFixed(1)}KB
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => restoreFromSnapshot(backup.date)}
+                        className="text-xs px-3 py-1.5 bg-stone-100 text-stone-700 rounded-lg hover:bg-stone-200"
+                      >
+                        복원
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            
+            {/* 주의사항 */}
+            <div className="bg-white rounded-2xl p-5 border border-stone-200">
+              <h2 className="font-medium text-stone-900 mb-3">💡 사용 팁</h2>
+              <div className="space-y-2.5 text-xs text-stone-700 leading-relaxed">
+                <div className="flex gap-2">
+                  <span className="text-rose-700 flex-shrink-0">①</span>
+                  <span><b>매일 앱 한 번 열기</b> — 자동 백업이 작동해요</span>
+                </div>
+                <div className="flex gap-2">
+                  <span className="text-rose-700 flex-shrink-0">②</span>
+                  <span><b>월 1회 JSON 내보내기</b> — 클라우드 외 추가 안전장치</span>
+                </div>
+                <div className="flex gap-2">
+                  <span className="text-rose-700 flex-shrink-0">③</span>
+                  <span><b>데이터는 Supabase 클라우드에 영구 저장</b> — 휴대폰 잃어버려도 안전</span>
+                </div>
+                <div className="flex gap-2">
+                  <span className="text-rose-700 flex-shrink-0">④</span>
+                  <span><b>주 1회 이상 앱 접속</b> — Supabase 프로젝트 자동 일시정지 방지</span>
+                </div>
+              </div>
+            </div>
+            
+            {/* 앱 정보 */}
+            <div className="bg-gradient-to-br from-rose-50 to-stone-50 rounded-2xl p-5 border border-rose-100 text-center">
+              <div className="text-xs text-rose-700 font-medium uppercase tracking-wider mb-2">
+                Eeun Health Manager
+              </div>
+              <div className="text-xs text-stone-600">
+                v1.0 · Powered by Supabase
+              </div>
+            </div>
+          </div>
+        )}
+        
+      </div>
+      
+      {/* PDF 보고서 미리보기 모달 */}
+      {showReportPreview && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-start justify-center overflow-y-auto p-4">
+          <div className="bg-white rounded-2xl max-w-2xl w-full my-4">
+            <div className="sticky top-0 bg-white border-b border-stone-200 p-4 flex items-center justify-between rounded-t-2xl z-10">
+              <h2 className="font-medium text-stone-900">보고서 미리보기</h2>
+              <div className="flex gap-2">
+                <button
+                  onClick={async () => {
+                    await generatePDF();
+                    setShowReportPreview(false);
+                  }}
+                  disabled={generatingPdf}
+                  className="bg-rose-700 text-white text-xs px-3 py-1.5 rounded-lg disabled:opacity-60"
+                >
+                  {generatingPdf ? "생성 중..." : "📄 PDF 저장"}
+                </button>
+                <button
+                  onClick={() => setShowReportPreview(false)}
+                  className="text-stone-500 p-1.5"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+            <div className="p-4">
+              <ReportTemplate data={getReportData()} />
+            </div>
+          </div>
+        </div>
+      )}
+      
+      {/* 숨겨진 PDF 렌더링 영역 */}
+      <div 
+        id="pdf-report-content" 
+        style={{ 
+          position: 'fixed', 
+          left: '-9999px', 
+          top: 0, 
+          width: '794px',
+          opacity: 0,
+          pointerEvents: 'none',
+        }}
+      >
+        <ReportTemplate data={getReportData()} forPdf={true} />
+      </div>
+    </div>
+  );
+}
+
+// ============ 보고서 템플릿 ============
+function ReportTemplate({ data, forPdf = false }) {
+  const dayNames = ["일", "월", "화", "수", "목", "금", "토"];
+  const maxDay = Math.max(...data.dayPattern, 1);
+  
+  return (
+    <div style={{ 
+      fontFamily: '-apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", system-ui, sans-serif',
+      color: '#1c1917',
+      padding: forPdf ? '40px' : '0',
+      background: '#ffffff',
+      width: forPdf ? '794px' : '100%',
+    }}>
+      {/* 헤더 */}
+      <div style={{
+        background: 'linear-gradient(135deg, #be123c 0%, #881337 100%)',
+        color: 'white',
+        padding: '32px',
+        borderRadius: '16px',
+        marginBottom: '24px',
+      }}>
+        <div style={{ fontSize: '11px', letterSpacing: '2px', opacity: 0.9, marginBottom: '8px' }}>
+          EEUN HEALTH MANAGER · HEALTH REPORT
+        </div>
+        <div style={{ fontSize: '28px', fontWeight: 300, marginBottom: '4px' }}>
+          {data.label} 건강 보고서
+        </div>
+        <div style={{ fontSize: '13px', opacity: 0.9 }}>
+          {data.startDate} ~ {data.endDate} · 총 {data.totalDays}일
+        </div>
+      </div>
+      
+      {/* 핵심 지표 */}
+      <div style={{ marginBottom: '24px' }}>
+        <div style={{ fontSize: '11px', fontWeight: 600, color: '#be123c', letterSpacing: '1px', marginBottom: '12px' }}>
+          CORE METRICS
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px' }}>
+          {[
+            { label: '운동 일수', value: `${data.exercise.activeDays}일`, sub: `${data.exercise.percentage}%` },
+            { label: '총 운동 횟수', value: `${data.exercise.total}회`, sub: '' },
+            { label: '최장 연속', value: `${data.exercise.maxStreak}일`, sub: '' },
+            { label: '달성 목표', value: `${data.goals.periodAchieved.length}개`, sub: `누적 ${data.goals.achieved}` },
+          ].map((m, i) => (
+            <div key={i} style={{
+              background: '#f5f5f4',
+              padding: '16px',
+              borderRadius: '12px',
+              textAlign: 'center',
+            }}>
+              <div style={{ fontSize: '10px', color: '#78716c', marginBottom: '4px' }}>{m.label}</div>
+              <div style={{ fontSize: '22px', fontWeight: 300, color: '#be123c' }}>{m.value}</div>
+              {m.sub && <div style={{ fontSize: '10px', color: '#a8a29e', marginTop: '2px' }}>{m.sub}</div>}
+            </div>
+          ))}
+        </div>
+      </div>
+      
+      {/* 요일별 패턴 */}
+      <div style={{ marginBottom: '24px', background: '#fafaf9', padding: '20px', borderRadius: '12px' }}>
+        <div style={{ fontSize: '11px', fontWeight: 600, color: '#be123c', letterSpacing: '1px', marginBottom: '12px' }}>
+          DAY OF WEEK PATTERN
+        </div>
+        <div style={{ display: 'flex', alignItems: 'end', gap: '6px', height: '100px' }}>
+          {data.dayPattern.map((count, i) => (
+            <div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+              <div style={{ fontSize: '10px', color: '#78716c' }}>{count || ''}</div>
+              <div style={{ 
+                width: '100%',
+                flex: 1,
+                background: '#e7e5e4',
+                borderRadius: '6px 6px 0 0',
+                display: 'flex',
+                alignItems: 'flex-end',
+                overflow: 'hidden',
+              }}>
+                <div style={{
+                  width: '100%',
+                  height: `${(count / maxDay) * 100}%`,
+                  background: count > 0 ? '#be123c' : 'transparent',
+                  borderRadius: '6px 6px 0 0',
+                  minHeight: count > 0 ? '4px' : '0',
+                }} />
+              </div>
+              <div style={{ fontSize: '11px', color: '#57534e', fontWeight: 500 }}>{dayNames[i]}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+      
+      {/* 습관 정착도 */}
+      <div style={{ marginBottom: '24px' }}>
+        <div style={{ fontSize: '11px', fontWeight: 600, color: '#be123c', letterSpacing: '1px', marginBottom: '12px' }}>
+          HABIT CONSISTENCY
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          {data.habits.stats.slice(0, 8).map(h => (
+            <div key={h.id}>
+              <div style={{ 
+                display: 'flex', 
+                justifyContent: 'space-between', 
+                alignItems: 'center',
+                marginBottom: '4px',
+                fontSize: '12px',
+              }}>
+                <span style={{ color: '#44403c' }}>{h.name}</span>
+                <span style={{ color: '#78716c', fontSize: '11px' }}>
+                  {h.count}/{data.totalDays}일 · {h.percent}%
+                </span>
+              </div>
+              <div style={{ height: '6px', background: '#f5f5f4', borderRadius: '3px', overflow: 'hidden' }}>
+                <div style={{
+                  height: '100%',
+                  width: `${h.percent}%`,
+                  background: h.percent >= 70 ? '#be123c' : h.percent >= 40 ? '#f87171' : '#fecdd3',
+                  borderRadius: '3px',
+                }} />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+      
+      {/* 달성 목표 */}
+      {data.goals.periodAchieved.length > 0 && (
+        <div style={{ marginBottom: '24px' }}>
+          <div style={{ fontSize: '11px', fontWeight: 600, color: '#be123c', letterSpacing: '1px', marginBottom: '12px' }}>
+            ACHIEVED GOALS
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            {data.goals.periodAchieved.map(g => (
+              <div key={g.id} style={{
+                padding: '10px 14px',
+                background: '#fef2f2',
+                borderLeft: '3px solid #be123c',
+                borderRadius: '6px',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}>
+                <div>
+                  <div style={{ fontSize: '13px', fontWeight: 500, color: '#1c1917' }}>🏆 {g.text}</div>
+                  <div style={{ fontSize: '10px', color: '#78716c', marginTop: '2px' }}>{g.category}</div>
+                </div>
+                <div style={{ fontSize: '11px', color: '#be123c' }}>{g.achievedDate}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      
+      {/* 요약 인사이트 */}
+      <div style={{ 
+        background: 'linear-gradient(135deg, #fef2f2 0%, #fffbeb 100%)',
+        padding: '20px',
+        borderRadius: '12px',
+        border: '1px solid #fecdd3',
+        marginBottom: '24px',
+      }}>
+        <div style={{ fontSize: '11px', fontWeight: 600, color: '#be123c', letterSpacing: '1px', marginBottom: '10px' }}>
+          SUMMARY INSIGHTS
+        </div>
+        <div style={{ fontSize: '13px', color: '#44403c', lineHeight: 1.7 }}>
+          {data.exercise.activeDays > 0 && (
+            <div>• <strong>운동 참여율</strong>: {data.exercise.percentage}% ({data.exercise.activeDays}/{data.totalDays}일)</div>
+          )}
+          {data.exercise.maxStreak >= 3 && (
+            <div>• <strong>연속 기록</strong>: 최장 {data.exercise.maxStreak}일 연속 운동</div>
+          )}
+          {data.habits.stats[0] && data.habits.stats[0].percent >= 50 && (
+            <div>• <strong>가장 잘 지킨 습관</strong>: {data.habits.stats[0].name} ({data.habits.stats[0].percent}%)</div>
+          )}
+          {data.habits.stats.length > 3 && data.habits.stats[data.habits.stats.length - 1].percent < 30 && (
+            <div>• <strong>보강 필요 습관</strong>: {data.habits.stats[data.habits.stats.length - 1].name}</div>
+          )}
+          {data.goals.periodAchieved.length > 0 && (
+            <div>• <strong>달성한 목표</strong>: {data.goals.periodAchieved.length}개</div>
+          )}
+          {data.orders.length > 0 && (
+            <div>• <strong>장보기</strong>: {data.orders.length}회 주문</div>
+          )}
+        </div>
+      </div>
+      
+      {/* 푸터 */}
+      <div style={{
+        borderTop: '1px solid #e7e5e4',
+        paddingTop: '16px',
+        textAlign: 'center',
+        fontSize: '10px',
+        color: '#a8a29e',
+      }}>
+        <div>Generated on {new Date().toLocaleDateString("ko-KR", { year: 'numeric', month: 'long', day: 'numeric' })}</div>
+        <div style={{ marginTop: '4px' }}>Eeun Health Manager · Powered by Supabase</div>
       </div>
     </div>
   );
