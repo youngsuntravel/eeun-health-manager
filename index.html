@@ -1,0 +1,2285 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#be123c">
+<title>은님의 모델 플랜</title>
+
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="모델플랜">
+<link rel="apple-touch-icon" href='data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180"><rect width="180" height="180" rx="40" fill="%23fce7f3"/><text x="90" y="125" font-size="100" text-anchor="middle">🌹</text></svg>'>
+<link rel="icon" type="image/svg+xml" href='data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="20" fill="%23fce7f3"/><text x="50" y="72" font-size="60" text-anchor="middle">🌹</text></svg>'>
+
+<link rel="manifest" href='data:application/manifest+json;utf8,{"name":"은님의 모델 플랜","short_name":"모델플랜","start_url":"./","scope":"./","display":"standalone","orientation":"portrait","background_color":"%23fafaf9","theme_color":"%23be123c","icons":[{"src":"data:image/svg+xml;utf8,<svg xmlns=%5C"http://www.w3.org/2000/svg%5C" viewBox=%5C"0 0 192 192%5C"><rect width=%5C"192%5C" height=%5C"192%5C" rx=%5C"40%5C" fill=%5C"%23fce7f3%5C"/><text x=%5C"96%5C" y=%5C"130%5C" font-size=%5C"100%5C" text-anchor=%5C"middle%5C">🌹</text></svg>","sizes":"192x192","type":"image/svg+xml","purpose":"any"}]}'>
+
+<script src="https://cdn.tailwindcss.com"></script>
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone@7.24.7/babel.min.js"></script>
+
+<style>
+  html, body {
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", system-ui, sans-serif;
+  }
+  * { -webkit-touch-callout: none; }
+  input, textarea { -webkit-user-select: text; user-select: text; }
+  body {
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+    background: #fafaf9;
+  }
+  .loading-screen {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    color: #a8a29e;
+    font-size: 14px;
+    gap: 12px;
+  }
+  .loading-spin {
+    width: 32px;
+    height: 32px;
+    border: 3px solid #fce7f3;
+    border-top-color: #be123c;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div id="root">
+  <div class="loading-screen">
+    <div class="loading-spin"></div>
+    <div>은님의 플랜 불러오는 중...</div>
+    <div style="font-size:11px;color:#d6d3d1">클라우드 동기화 연결 중...</div>
+  </div>
+</div>
+
+<script type="text/babel" data-presets="env,react">
+
+// Supabase 설정
+const SUPABASE_URL = "https://kxskaomxgsgqhanxeixm.supabase.co";
+const SUPABASE_KEY = "sb_publishable_C_QnMWrdgKAQ18UrJnZdVg_UVfZ_Efj";
+
+// 동기화 상태 (전역)
+window.syncState = {
+  status: 'connecting', // 'connecting' | 'synced' | 'offline' | 'error'
+  lastSync: null,
+  listeners: new Set(),
+};
+
+const notifyListeners = () => {
+  window.syncState.listeners.forEach(fn => fn(window.syncState));
+};
+
+const setSyncStatus = (status, lastSync = null) => {
+  window.syncState.status = status;
+  if (lastSync) window.syncState.lastSync = lastSync;
+  notifyListeners();
+};
+
+// Supabase REST API helpers
+const sbFetch = async (path, options = {}) => {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1${path}`, {
+    ...options,
+    headers: {
+      'apikey': SUPABASE_KEY,
+      'Authorization': `Bearer ${SUPABASE_KEY}`,
+      'Content-Type': 'application/json',
+      'Prefer': 'resolution=merge-duplicates,return=minimal',
+      ...(options.headers || {}),
+    },
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`Supabase ${res.status}: ${text}`);
+  }
+  return res;
+};
+
+// 메모리 캐시 (즉시 응답용) + localStorage (오프라인 대비)
+const memCache = {};
+
+// 초기 로드: localStorage → 메모리
+try {
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k && !k.startsWith('_')) {
+      memCache[k] = localStorage.getItem(k);
+    }
+  }
+} catch (e) {}
+
+// 펜딩 큐 (오프라인 시 쌓아뒀다가 복구되면 전송)
+const getPending = () => {
+  try { return JSON.parse(localStorage.getItem('_pending_sync') || '{}'); }
+  catch (e) { return {}; }
+};
+const setPending = (p) => {
+  try { localStorage.setItem('_pending_sync', JSON.stringify(p)); } catch (e) {}
+};
+
+// 펜딩 큐 비우기
+const flushPending = async () => {
+  const pending = getPending();
+  const keys = Object.keys(pending);
+  if (keys.length === 0) return;
+  
+  try {
+    const rows = keys.map(k => ({ key: k, value: pending[k] }));
+    await sbFetch('/app_data', {
+      method: 'POST',
+      body: JSON.stringify(rows),
+    });
+    setPending({});
+    setSyncStatus('synced', new Date());
+  } catch (e) {
+    console.warn('Flush failed:', e.message);
+  }
+};
+
+// window.storage 인터페이스
+window.storage = {
+  get: async (key) => {
+    if (memCache[key] !== undefined) {
+      return { key, value: memCache[key] };
+    }
+    return null;
+  },
+  
+  set: async (key, value) => {
+    // 1. 즉시 메모리 + localStorage 업데이트 (UI 빠른 반응)
+    memCache[key] = value;
+    try { localStorage.setItem(key, value); } catch (e) {}
+    
+    // 2. Supabase에 비동기 전송
+    try {
+      await sbFetch('/app_data', {
+        method: 'POST',
+        body: JSON.stringify({ key, value }),
+      });
+      setSyncStatus('synced', new Date());
+      // 펜딩 큐도 같이 비워주기
+      flushPending();
+    } catch (e) {
+      console.warn('Sync failed, queued:', e.message);
+      // 실패 시 펜딩 큐에 저장
+      const pending = getPending();
+      pending[key] = value;
+      setPending(pending);
+      setSyncStatus('offline');
+    }
+    
+    return { key, value };
+  },
+  
+  delete: async (key) => {
+    delete memCache[key];
+    try { localStorage.removeItem(key); } catch (e) {}
+    try {
+      await sbFetch(`/app_data?key=eq.${encodeURIComponent(key)}`, {
+        method: 'DELETE',
+      });
+    } catch (e) { console.warn('Delete sync failed:', e); }
+    return { key, deleted: true };
+  },
+  
+  list: async (prefix) => {
+    const p = prefix || '';
+    const keys = Object.keys(memCache).filter(k => k.startsWith(p));
+    return { keys, prefix: p };
+  },
+};
+
+// 초기 동기화: Supabase에서 모든 데이터 가져와서 캐시 채우기
+const initialSync = async () => {
+  setSyncStatus('connecting');
+  try {
+    const res = await sbFetch('/app_data?select=key,value');
+    const rows = await res.json();
+    
+    rows.forEach(row => {
+      memCache[row.key] = row.value;
+      try { localStorage.setItem(row.key, row.value); } catch (e) {}
+    });
+    
+    // 펜딩이 있다면 전송
+    await flushPending();
+    
+    setSyncStatus('synced', new Date());
+    
+    // UI에 데이터 다시 로드 알림
+    window.dispatchEvent(new Event('supabase-sync-loaded'));
+  } catch (e) {
+    console.error('Initial sync failed:', e);
+    setSyncStatus('offline');
+  }
+};
+
+// 실시간 구독 - WebSocket
+const subscribeRealtime = () => {
+  try {
+    const wsUrl = `${SUPABASE_URL.replace('https://', 'wss://')}/realtime/v1/websocket?apikey=${SUPABASE_KEY}&vsn=1.0.0`;
+    const ws = new WebSocket(wsUrl);
+    let heartbeat;
+    
+    ws.onopen = () => {
+      // 채널 가입
+      ws.send(JSON.stringify({
+        topic: 'realtime:public:app_data',
+        event: 'phx_join',
+        payload: {
+          config: {
+            postgres_changes: [{ event: '*', schema: 'public', table: 'app_data' }],
+          },
+        },
+        ref: '1',
+      }));
+      
+      // Heartbeat (30초마다)
+      heartbeat = setInterval(() => {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({
+            topic: 'phoenix',
+            event: 'heartbeat',
+            payload: {},
+            ref: 'hb',
+          }));
+        }
+      }, 30000);
+    };
+    
+    ws.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data);
+        if (msg.event === 'postgres_changes' && msg.payload && msg.payload.data) {
+          const data = msg.payload.data;
+          if (data.record) {
+            const { key, value } = data.record;
+            if (data.type === 'DELETE') {
+              delete memCache[key];
+              try { localStorage.removeItem(key); } catch (e) {}
+            } else {
+              memCache[key] = value;
+              try { localStorage.setItem(key, value); } catch (e) {}
+            }
+            // UI에 알림
+            window.dispatchEvent(new CustomEvent('supabase-data-change', { detail: { key, value, type: data.type } }));
+            setSyncStatus('synced', new Date());
+          }
+        }
+      } catch (e) { console.warn('WS parse error:', e); }
+    };
+    
+    ws.onclose = () => {
+      clearInterval(heartbeat);
+      // 5초 후 재연결
+      setTimeout(subscribeRealtime, 5000);
+    };
+    
+    ws.onerror = () => {
+      setSyncStatus('offline');
+    };
+  } catch (e) {
+    console.warn('Realtime subscribe failed:', e);
+  }
+};
+
+// 온라인/오프라인 이벤트
+window.addEventListener('online', () => {
+  flushPending();
+  initialSync();
+});
+window.addEventListener('offline', () => {
+  setSyncStatus('offline');
+});
+
+// 시작!
+initialSync().then(() => {
+  subscribeRealtime();
+});
+
+
+const { useState, useEffect } = React;
+
+
+const makeIcon = (paths) => {
+  const C = ({ size = 16, className = "", strokeWidth = 2, ...props }) => (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      {...props}
+    >{paths}</svg>
+  );
+  return C;
+};
+
+const Target = makeIcon(<><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></>);
+const Utensils = makeIcon(<><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2v0a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></>);
+const Sparkles = makeIcon(<><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/></>);
+const Sparkle = makeIcon(<><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></>);
+const Dumbbell = makeIcon(<><path d="M14.4 14.4 9.6 9.6"/><path d="M18.657 21.485a2 2 0 1 1-2.829-2.828l-1.767 1.768a2 2 0 1 1-2.829-2.829l6.364-6.364a2 2 0 1 1 2.829 2.829l-1.768 1.767a2 2 0 1 1 2.828 2.829z"/><path d="m21.5 21.5-1.4-1.4"/><path d="M3.9 3.9 2.5 2.5"/><path d="M6.404 12.768a2 2 0 1 1-2.829-2.829l1.768-1.767a2 2 0 1 1-2.828-2.829l2.828-2.828a2 2 0 1 1 2.829 2.828l1.767-1.768a2 2 0 1 1 2.829 2.829z"/></>);
+const Check = makeIcon(<path d="M20 6 9 17l-5-5"/>);
+const ShoppingBag = makeIcon(<><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></>);
+const Heart = makeIcon(<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>);
+const Droplet = makeIcon(<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>);
+const Moon = makeIcon(<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>);
+const TrendingUp = makeIcon(<><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></>);
+const Camera = makeIcon(<><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></>);
+const Coffee = makeIcon(<><path d="M10 2v2"/><path d="M14 2v2"/><path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/><path d="M6 2v2"/></>);
+const Sun = makeIcon(<><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></>);
+const Sunrise = makeIcon(<><path d="M12 2v8"/><path d="m4.93 10.93 1.41 1.41"/><path d="M2 18h2"/><path d="M20 18h2"/><path d="m19.07 10.93-1.41 1.41"/><path d="M22 22H2"/><path d="m8 6 4-4 4 4"/><path d="M16 18a4 4 0 0 0-8 0"/></>);
+const Apple = makeIcon(<><path d="M19 13c0 5.5-3.5 7-7 7s-7-1.5-7-7C5 8 8 5 12 5s7 3 7 8z"/><path d="M14.5 9a2.5 2.5 0 0 0-5 0"/></>);
+const Flame = makeIcon(<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>);
+const Plus = makeIcon(<><path d="M5 12h14"/><path d="M12 5v14"/></>);
+const Pencil = makeIcon(<><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></>);
+const Trash2 = makeIcon(<><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></>);
+const X = makeIcon(<><path d="M18 6 6 18"/><path d="m6 6 12 12"/></>);
+const Award = makeIcon(<><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/><circle cx="12" cy="8" r="6"/></>);
+const Package = makeIcon(<><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="M3.3 7 12 12l8.7-5"/><path d="M12 22V12"/></>);
+const RotateCcw = makeIcon(<><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></>);
+const BarChart3 = makeIcon(<><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></>);
+const CalIcon = makeIcon(<><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></>);
+const Cloud = makeIcon(<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>);
+const CloudOff = makeIcon(<><path d="m2 2 20 20"/><path d="M5.782 5.782A7 7 0 0 0 9 19h8.5a4.5 4.5 0 0 0 1.307-.193"/><path d="M21.532 16.5A4.5 4.5 0 0 0 17.5 10h-1.79A7.008 7.008 0 0 0 10 5.07"/></>);
+
+
+
+function SyncBadge() {
+  const [state, setState] = useState({ status: 'connecting', lastSync: null });
+  
+  useEffect(() => {
+    const update = (s) => setState({ status: s.status, lastSync: s.lastSync });
+    update(window.syncState);
+    window.syncState.listeners.add(update);
+    return () => window.syncState.listeners.delete(update);
+  }, []);
+  
+  const config = {
+    connecting: { icon: Cloud, text: '연결 중', color: 'text-stone-400 bg-stone-100' },
+    synced: { icon: Cloud, text: '동기화됨', color: 'text-emerald-700 bg-emerald-50' },
+    offline: { icon: CloudOff, text: '오프라인', color: 'text-amber-700 bg-amber-50' },
+    error: { icon: CloudOff, text: '오류', color: 'text-rose-700 bg-rose-50' },
+  };
+  const c = config[state.status] || config.connecting;
+  const Icon = c.icon;
+  
+  return (
+    <div className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] ${c.color}`}>
+      <Icon size={10} />
+      <span>{c.text}</span>
+    </div>
+  );
+}
+
+
+// ============ 기본 데이터 ============
+
+const DEFAULT_GOALS = [
+  { id: "g1", category: "체형", text: "체지방 22~24% 도달", achieved: false, achievedDate: null },
+  { id: "g2", category: "체형", text: "근육량 +2~3kg 증량", achieved: false, achievedDate: null },
+  { id: "g3", category: "체형", text: "체중 55~57kg 유지", achieved: false, achievedDate: null },
+  { id: "g4", category: "라인", text: "등 V라인 (광배근 발달)", achieved: false, achievedDate: null },
+  { id: "g5", category: "라인", text: "쇄골 라인 선명하게", achieved: false, achievedDate: null },
+  { id: "g6", category: "라인", text: "어깨 일자 라인", achieved: false, achievedDate: null },
+  { id: "g7", category: "라인", text: "엉덩이 위쪽 발달 (힙업)", achieved: false, achievedDate: null },
+  { id: "g8", category: "라인", text: "허리-엉덩이 비율 0.7", achieved: false, achievedDate: null },
+  { id: "g9", category: "콘텐츠", text: "요가복 룩북 1set 촬영", achieved: false, achievedDate: null },
+  { id: "g10", category: "콘텐츠", text: "여행 드레스 룩북 1set 촬영", achieved: false, achievedDate: null },
+];
+
+const ROADMAP = [
+  { week: "4주", goal: "자세 교정 효과 - 사진에서 어깨 라인 달라짐" },
+  { week: "8주", goal: "등·엉덩이 근육 잡히기 시작 - 옷 핏 변화 체감" },
+  { week: "12주", goal: "린 머슬 체형 완성 - 본격 모델 촬영 가능" },
+];
+
+const SHOPPING_LIST = [
+  { category: "단백질", items: [
+    { id: "egg", name: "계란", amount: "30구 1판", basic: true },
+    { id: "chicken", name: "닭가슴살 (소포장)", amount: "1kg" },
+    { id: "salmon", name: "연어", amount: "500g" },
+    { id: "yogurt", name: "그릭요거트", amount: "7개입" },
+  ]},
+  { category: "좋은 지방", items: [
+    { id: "avocado", name: "아보카도", amount: "3개" },
+    { id: "nuts", name: "견과류 소분", amount: "30봉", basic: true },
+    { id: "oil", name: "올리브오일", amount: "월 1회", basic: true },
+  ]},
+  { category: "채소", items: [
+    { id: "spinach", name: "시금치 + 샐러드 채소", amount: "각 1봉" },
+    { id: "broccoli", name: "브로콜리 또는 양배추", amount: "1개" },
+    { id: "paprika", name: "파프리카", amount: "2~3개" },
+    { id: "tomato", name: "토마토", amount: "5~6개" },
+    { id: "beet", name: "비트 또는 당근", amount: "2~3개" },
+  ]},
+  { category: "탄수화물", items: [
+    { id: "sweetpotato", name: "고구마", amount: "1.5kg" },
+  ]},
+  { category: "과일·기타", items: [
+    { id: "blueberry", name: "냉동 블루베리", amount: "1봉" },
+    { id: "banana", name: "바나나", amount: "5~6개" },
+    { id: "soymilk", name: "무가당 두유", amount: "1팩", basic: true },
+  ]},
+];
+
+const ICON_MAP = {
+  Moon, Droplet, Apple, Sparkle, Heart, Sparkles, Sun, Sunrise,
+  Coffee, Flame, Camera, Award, Check, Target, Dumbbell
+};
+
+const ICON_OPTIONS = [
+  "Sparkle", "Heart", "Moon", "Droplet", "Apple", "Sun", "Sunrise",
+  "Coffee", "Flame", "Camera", "Award", "Check", "Target", "Dumbbell"
+];
+
+const DEFAULT_HABITS = [
+  { id: "h0", name: "아침 루틴", iconName: "Sunrise", description: "① 일어나자마자 샤워 (몸 깨우기)\n② 침대·공간 정리정돈\n③ 5분 근력/스트레칭\n④ 따뜻한 차 한 잔\n⑤ 창문 열어 환기" },
+  { id: "h1", name: "수면 7-8시간", iconName: "Moon", description: "" },
+  { id: "h2", name: "물 2L", iconName: "Droplet", description: "" },
+  { id: "h3", name: "3끼 + 단백질 74g", iconName: "Apple", description: "" },
+  { id: "h4", name: "1시간마다 어깨 돌리기", iconName: "Sparkle", description: "어깨를 귀까지 들어올린 후 → 뒤로 크게 원을 그리며 → 아래로 내림. 견갑골을 활짝 펴는 느낌으로 10회. 라운드숄더 교정의 핵심." },
+  { id: "h5", name: "친턱 10회", iconName: "Heart", description: "정면을 보고 턱을 살짝 안으로 당겨 이중턱 만드는 자세 5초 유지. 거북목 교정 + 목 뒤 근육 강화. 절대 고개를 숙이거나 들지 말고 평행 이동만!" },
+  { id: "h6", name: "자기 전 폼롤러 5분", iconName: "Sparkles", description: "" },
+  { id: "h7", name: "자외선 차단", iconName: "Sun", description: "" },
+];
+
+const DEFAULT_WORKOUT = {
+  0: { name: "완전 휴식", activities: [
+    { id: "sun1", name: "폼롤러 전신 스트레칭", detail: "15-20분 · 등, 햄스트링, 종아리" },
+  ]},
+  1: { name: "등 + 후면 어깨", activities: [
+    { id: "mon0", name: "호수 트래킹", detail: "1시간 · 오전/낮" },
+    { id: "mon1", name: "랫풀다운", detail: "4세트 × 12회 · 광배근, 등 V라인" },
+    { id: "mon2", name: "시티드 로우", detail: "4세트 × 12회 · 등 두께" },
+    { id: "mon3", name: "페이스풀", detail: "3세트 × 15회 · 후면 어깨" },
+    { id: "mon4", name: "리버스 플라이", detail: "3세트 × 15회 · 라운드숄더 교정" },
+    { id: "mon5", name: "슈퍼맨", detail: "3세트 × 12회 · 척추 기립근" },
+  ]},
+  2: { name: "필라테스 + 트래킹", activities: [
+    { id: "tue1", name: "호수 트래킹", detail: "1시간 · 오전/낮" },
+    { id: "tue2", name: "필라테스 1회", detail: "자세 교정 + 견갑골 안정" },
+  ]},
+  3: { name: "엉덩이 + 하체", activities: [
+    { id: "wed0", name: "가벼운 산책", detail: "30분 · 회복 목적" },
+    { id: "wed1", name: "힙 쓰러스트", detail: "4세트 × 12회 · 요가복 1순위" },
+    { id: "wed2", name: "루마니안 데드리프트", detail: "4세트 × 10회" },
+    { id: "wed3", name: "사이드 레그레이즈", detail: "3세트 × 15회 · Y존" },
+    { id: "wed4", name: "워킹 런지", detail: "3세트 × 12걸음" },
+    { id: "wed5", name: "카프 레이즈", detail: "3세트 × 20회" },
+  ]},
+  4: { name: "필라테스 + 트래킹", activities: [
+    { id: "thu1", name: "호수 트래킹", detail: "1시간 · 오전/낮" },
+    { id: "thu2", name: "필라테스 1회", detail: "코어 + 골반 정렬" },
+  ]},
+  5: { name: "코어 + 가슴/팔", activities: [
+    { id: "fri0", name: "호수 트래킹", detail: "1시간 · 오전/낮" },
+    { id: "fri1", name: "인클라인 푸시업", detail: "3세트 × 10회" },
+    { id: "fri2", name: "덤벨 플라이", detail: "3세트 × 12회" },
+    { id: "fri3", name: "트라이셉스 푸시다운", detail: "3세트 × 15회 · 팔뚝" },
+    { id: "fri4", name: "데드버그", detail: "3세트 × 10회" },
+    { id: "fri5", name: "사이드 플랭크", detail: "좌우 30초 × 3" },
+  ]},
+  6: { name: "트래킹 + 콘텐츠 촬영", activities: [
+    { id: "sat1", name: "호수 트래킹", detail: "1시간" },
+    { id: "sat2", name: "사진/영상 촬영", detail: "요가복 또는 드레스 콘텐츠" },
+  ]},
+};
+
+const DAY_NAMES = ["일", "월", "화", "수", "목", "금", "토"];
+
+// ============ 유틸 ============
+
+const fmtDate = (d) => d.toISOString().split("T")[0];
+const uid = () => Math.random().toString(36).slice(2, 10);
+
+// ============ 메인 ============
+
+function ModelPlan() {
+  const [activeTab, setActiveTab] = useState("today");
+  const [selectedDay, setSelectedDay] = useState(new Date().getDay());
+  const [today] = useState(new Date());
+  const [editMode, setEditMode] = useState(false);
+  
+  const [habits, setHabits] = useState({});
+  const [exercises, setExercises] = useState({});
+  
+  const [habitsList, setHabitsList] = useState(DEFAULT_HABITS);
+  const [habitEditMode, setHabitEditMode] = useState(false);
+  const [editingHabit, setEditingHabit] = useState(null);
+  const [editHabitName, setEditHabitName] = useState("");
+  const [editHabitIcon, setEditHabitIcon] = useState("Sparkle");
+  const [editHabitDesc, setEditHabitDesc] = useState("");
+  const [showAddHabit, setShowAddHabit] = useState(false);
+  const [newHabitName, setNewHabitName] = useState("");
+  const [newHabitIcon, setNewHabitIcon] = useState("Sparkle");
+  const [newHabitDesc, setNewHabitDesc] = useState("");
+  const [expandedHabit, setExpandedHabit] = useState(null);
+  
+  const [routines, setRoutines] = useState(DEFAULT_WORKOUT);
+  const [goals, setGoals] = useState(DEFAULT_GOALS);
+  const [shopping, setShopping] = useState({});
+  const [customItems, setCustomItems] = useState([]);
+  const [orderHistory, setOrderHistory] = useState([]);
+  const [exerciseSummary, setExerciseSummary] = useState({});
+  const [habitSummary, setHabitSummary] = useState({});
+  const [habitDetails, setHabitDetails] = useState({});
+  
+  const [newItemName, setNewItemName] = useState("");
+  const [newItemAmount, setNewItemAmount] = useState("");
+  const [newGoalText, setNewGoalText] = useState("");
+  const [newGoalCategory, setNewGoalCategory] = useState("체형");
+  const [showOrderHistory, setShowOrderHistory] = useState(false);
+  const [editingExercise, setEditingExercise] = useState(null);
+  const [showAddExercise, setShowAddExercise] = useState(false);
+  const [newExName, setNewExName] = useState("");
+  const [newExDetail, setNewExDetail] = useState("");
+  const [achievementBanner, setAchievementBanner] = useState(null);
+  
+  const dateKey = fmtDate(today);
+  const todayDay = today.getDay();
+  const isFriday = todayDay === 5;
+  
+
+  // Supabase 동기화: 다른 기기에서 변경 시 자동 새로고침
+  const [syncTrigger, setSyncTrigger] = useState(0);
+  useEffect(() => {
+    const onLoaded = () => setSyncTrigger(t => t + 1);
+    const onChange = () => setSyncTrigger(t => t + 1);
+    window.addEventListener('supabase-sync-loaded', onLoaded);
+    window.addEventListener('supabase-data-change', onChange);
+    return () => {
+      window.removeEventListener('supabase-sync-loaded', onLoaded);
+      window.removeEventListener('supabase-data-change', onChange);
+    };
+  }, []);
+  
+  // 로딩
+  useEffect(() => {
+    async function load() {
+      try { const d = await window.storage.get(`habits:${dateKey}`); if (d) setHabits(JSON.parse(d.value)); } catch (e) {}
+      try { const d = await window.storage.get(`exercise:${dateKey}`); if (d) setExercises(JSON.parse(d.value)); } catch (e) {}
+      try { const d = await window.storage.get("routines:custom"); if (d) setRoutines(JSON.parse(d.value)); } catch (e) {}
+      try { 
+        const d = await window.storage.get("habits:custom"); 
+        if (d) {
+          let stored = JSON.parse(d.value);
+          let changed = false;
+          
+          // 마이그레이션: 새로 추가된 기본 습관과 설명을 자동으로 병합
+          DEFAULT_HABITS.forEach((def, defIdx) => {
+            const existingIdx = stored.findIndex(h => h.id === def.id);
+            
+            if (existingIdx === -1) {
+              // 기본 습관이 없으면 적절한 위치에 삽입
+              let insertAt = 0;
+              for (let i = defIdx - 1; i >= 0; i--) {
+                const prevIdx = stored.findIndex(h => h.id === DEFAULT_HABITS[i].id);
+                if (prevIdx !== -1) {
+                  insertAt = prevIdx + 1;
+                  break;
+                }
+              }
+              stored.splice(insertAt, 0, def);
+              changed = true;
+            } else {
+              // 설명이 비어 있으면 기본값 설명 추가
+              if (!stored[existingIdx].description && def.description) {
+                stored[existingIdx] = { ...stored[existingIdx], description: def.description };
+                changed = true;
+              }
+            }
+          });
+          
+          setHabitsList(stored);
+          if (changed) {
+            await window.storage.set("habits:custom", JSON.stringify(stored));
+          }
+        }
+      } catch (e) {}
+      try { const d = await window.storage.get("goals:list"); if (d) setGoals(JSON.parse(d.value)); } catch (e) {}
+      
+      try { 
+        const d = await window.storage.get("shopping:current"); 
+        if (d) {
+          setShopping(JSON.parse(d.value));
+        } else {
+          const basics = {};
+          SHOPPING_LIST.forEach(cat => cat.items.forEach(it => { if (it.basic) basics[it.id] = true; }));
+          setShopping(basics);
+          await window.storage.set("shopping:current", JSON.stringify(basics));
+        }
+      } catch (e) {}
+      
+      try { const d = await window.storage.get("shopping:custom"); if (d) setCustomItems(JSON.parse(d.value)); } catch (e) {}
+      try { const d = await window.storage.get("shopping:history"); if (d) setOrderHistory(JSON.parse(d.value)); } catch (e) {}
+      try { const d = await window.storage.get("summary:exercises"); if (d) setExerciseSummary(JSON.parse(d.value)); } catch (e) {}
+      try { const d = await window.storage.get("summary:habits"); if (d) setHabitSummary(JSON.parse(d.value)); } catch (e) {}
+      try { const d = await window.storage.get("summary:habit_details"); if (d) setHabitDetails(JSON.parse(d.value)); } catch (e) {}
+    }
+    load();
+  }, [dateKey, syncTrigger]);
+  
+  const saveData = async (key, data) => {
+    try { await window.storage.set(key, JSON.stringify(data)); } catch (e) {}
+  };
+  
+  const toggleHabit = async (id) => {
+    const newHabits = { ...habits, [id]: !habits[id] };
+    setHabits(newHabits);
+    saveData(`habits:${dateKey}`, newHabits);
+    const completedIds = Object.keys(newHabits).filter(k => newHabits[k]);
+    const newSummary = { ...habitSummary, [dateKey]: completedIds.length };
+    setHabitSummary(newSummary);
+    saveData("summary:habits", newSummary);
+    const newDetails = { ...habitDetails, [dateKey]: completedIds };
+    setHabitDetails(newDetails);
+    saveData("summary:habit_details", newDetails);
+  };
+  
+  const toggleExercise = async (id) => {
+    const newEx = { ...exercises, [id]: !exercises[id] };
+    setExercises(newEx);
+    saveData(`exercise:${dateKey}`, newEx);
+    const count = Object.values(newEx).filter(Boolean).length;
+    const newSummary = { ...exerciseSummary, [dateKey]: count };
+    setExerciseSummary(newSummary);
+    saveData("summary:exercises", newSummary);
+  };
+  
+  const toggleShopping = (id) => {
+    const newSh = { ...shopping, [id]: !shopping[id] };
+    setShopping(newSh);
+    saveData("shopping:current", newSh);
+  };
+  
+  const addCustomItem = () => {
+    if (!newItemName.trim()) return;
+    const newItem = { id: `custom-${uid()}`, name: newItemName.trim(), amount: newItemAmount.trim() || "" };
+    const newCustom = [...customItems, newItem];
+    setCustomItems(newCustom);
+    saveData("shopping:custom", newCustom);
+    const newSh = { ...shopping, [newItem.id]: true };
+    setShopping(newSh);
+    saveData("shopping:current", newSh);
+    setNewItemName("");
+    setNewItemAmount("");
+  };
+  
+  const removeCustomItem = (id) => {
+    const newCustom = customItems.filter(it => it.id !== id);
+    setCustomItems(newCustom);
+    saveData("shopping:custom", newCustom);
+    const newSh = { ...shopping };
+    delete newSh[id];
+    setShopping(newSh);
+    saveData("shopping:current", newSh);
+  };
+  
+  const placeOrder = () => {
+    const orderedItems = [];
+    SHOPPING_LIST.forEach(cat => {
+      cat.items.forEach(it => {
+        if (shopping[it.id]) orderedItems.push({ name: it.name, amount: it.amount, category: cat.category });
+      });
+    });
+    customItems.forEach(it => {
+      if (shopping[it.id]) orderedItems.push({ name: it.name, amount: it.amount, category: "추가" });
+    });
+    
+    if (orderedItems.length === 0) {
+      alert("주문할 항목을 선택해주세요!");
+      return;
+    }
+    
+    const newOrder = {
+      id: uid(),
+      date: dateKey,
+      items: orderedItems,
+      count: orderedItems.length,
+    };
+    const newHistory = [newOrder, ...orderHistory];
+    setOrderHistory(newHistory);
+    saveData("shopping:history", newHistory);
+    
+    const basics = {};
+    SHOPPING_LIST.forEach(cat => cat.items.forEach(it => { if (it.basic) basics[it.id] = true; }));
+    setShopping(basics);
+    saveData("shopping:current", basics);
+    
+    alert(`✅ ${orderedItems.length}개 항목 주문 기록 완료!\n장보기 리스트가 초기화됐어요.`);
+  };
+  
+  const updateRoutines = (newRoutines) => {
+    setRoutines(newRoutines);
+    saveData("routines:custom", newRoutines);
+  };
+  
+  const editExercise = (dayIdx, exId, newName, newDetail) => {
+    const newRoutines = { ...routines };
+    newRoutines[dayIdx] = {
+      ...newRoutines[dayIdx],
+      activities: newRoutines[dayIdx].activities.map(a => 
+        a.id === exId ? { ...a, name: newName, detail: newDetail } : a
+      )
+    };
+    updateRoutines(newRoutines);
+  };
+  
+  const deleteExercise = (dayIdx, exId) => {
+    if (!confirm("이 운동을 삭제할까요?")) return;
+    const newRoutines = { ...routines };
+    newRoutines[dayIdx] = {
+      ...newRoutines[dayIdx],
+      activities: newRoutines[dayIdx].activities.filter(a => a.id !== exId)
+    };
+    updateRoutines(newRoutines);
+  };
+  
+  const moveExercise = (fromDay, exId, toDay) => {
+    if (fromDay === toDay) return;
+    const ex = routines[fromDay].activities.find(a => a.id === exId);
+    if (!ex) return;
+    const newRoutines = { ...routines };
+    newRoutines[fromDay] = {
+      ...newRoutines[fromDay],
+      activities: newRoutines[fromDay].activities.filter(a => a.id !== exId)
+    };
+    newRoutines[toDay] = {
+      ...newRoutines[toDay],
+      activities: [...newRoutines[toDay].activities, ex]
+    };
+    updateRoutines(newRoutines);
+  };
+  
+  const addExercise = () => {
+    if (!newExName.trim()) return;
+    const newRoutines = { ...routines };
+    newRoutines[selectedDay] = {
+      ...newRoutines[selectedDay],
+      activities: [
+        ...newRoutines[selectedDay].activities,
+        { id: `custom-${uid()}`, name: newExName.trim(), detail: newExDetail.trim() || "" }
+      ]
+    };
+    updateRoutines(newRoutines);
+    setNewExName("");
+    setNewExDetail("");
+    setShowAddExercise(false);
+  };
+  
+  const resetRoutines = () => {
+    if (!confirm("모든 운동 루틴을 기본값으로 되돌릴까요?")) return;
+    setRoutines(DEFAULT_WORKOUT);
+    saveData("routines:custom", DEFAULT_WORKOUT);
+  };
+  
+  // 습관 편집
+  const updateHabitsList = (newList) => {
+    setHabitsList(newList);
+    saveData("habits:custom", newList);
+  };
+  
+  const editHabit = (id, newName, newIcon, newDesc) => {
+    const newList = habitsList.map(h => 
+      h.id === id ? { ...h, name: newName, iconName: newIcon, description: newDesc || "" } : h
+    );
+    updateHabitsList(newList);
+  };
+  
+  const deleteHabit = (id) => {
+    if (!confirm("이 습관을 삭제할까요?")) return;
+    const newList = habitsList.filter(h => h.id !== id);
+    updateHabitsList(newList);
+  };
+  
+  const addHabit = () => {
+    if (!newHabitName.trim()) return;
+    const newHabit = {
+      id: `custom-${uid()}`,
+      name: newHabitName.trim(),
+      iconName: newHabitIcon,
+      description: newHabitDesc.trim() || "",
+    };
+    updateHabitsList([...habitsList, newHabit]);
+    setNewHabitName("");
+    setNewHabitIcon("Sparkle");
+    setNewHabitDesc("");
+    setShowAddHabit(false);
+  };
+  
+  const resetHabits = () => {
+    if (!confirm("모든 습관을 기본값으로 되돌릴까요?")) return;
+    setHabitsList(DEFAULT_HABITS);
+    saveData("habits:custom", DEFAULT_HABITS);
+  };
+  
+  const toggleGoal = (id) => {
+    const goal = goals.find(g => g.id === id);
+    const willAchieve = goal && !goal.achieved;
+    const newGoals = goals.map(g => 
+      g.id === id 
+        ? { ...g, achieved: !g.achieved, achievedDate: !g.achieved ? dateKey : null }
+        : g
+    );
+    setGoals(newGoals);
+    saveData("goals:list", newGoals);
+    
+    if (willAchieve) {
+      setAchievementBanner(goal);
+      setTimeout(() => setAchievementBanner(null), 10000);
+    }
+  };
+  
+  const addGoal = () => {
+    if (!newGoalText.trim()) return;
+    const newGoal = {
+      id: `g-${uid()}`,
+      category: newGoalCategory,
+      text: newGoalText.trim(),
+      achieved: false,
+      achievedDate: null,
+    };
+    const newGoals = [...goals, newGoal];
+    setGoals(newGoals);
+    saveData("goals:list", newGoals);
+    setNewGoalText("");
+  };
+  
+  const deleteGoal = (id) => {
+    if (!confirm("이 목표를 삭제할까요?")) return;
+    const newGoals = goals.filter(g => g.id !== id);
+    setGoals(newGoals);
+    saveData("goals:list", newGoals);
+  };
+  
+  // 계산
+  const todayWorkout = routines[selectedDay] || DEFAULT_WORKOUT[selectedDay];
+  const todayHabitsCompleted = habitsList.filter(h => habits[h.id]).length;
+  const todayExCompleted = todayWorkout.activities.filter(a => exercises[a.id]).length;
+  
+  const last30Days = Array.from({ length: 30 }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() - (29 - i));
+    const key = fmtDate(d);
+    return {
+      date: key,
+      isToday: key === dateKey,
+      exCount: exerciseSummary[key] || 0,
+      habitCount: habitSummary[key] || 0,
+    };
+  });
+  
+  let streak = 0;
+  for (let i = 29; i >= 0; i--) {
+    const day = last30Days[i];
+    if (day.exCount > 0) streak++;
+    else if (day.isToday) continue;
+    else break;
+  }
+  
+  const thisWeekDays = last30Days.slice(-7);
+  const thisWeekTotal = thisWeekDays.reduce((s, d) => s + d.exCount, 0);
+  const totalEx = Object.values(exerciseSummary).reduce((s, v) => s + v, 0);
+  const activeDays = Object.values(exerciseSummary).filter(v => v > 0).length;
+  
+  const achievedCount = goals.filter(g => g.achieved).length;
+  const goalsByCategory = goals.reduce((acc, g) => {
+    if (!acc[g.category]) acc[g.category] = [];
+    acc[g.category].push(g);
+    return acc;
+  }, {});
+  
+  const formattedDate = `${today.getFullYear()}년 ${today.getMonth() + 1}월 ${today.getDate()}일 (${DAY_NAMES[todayDay]})`;
+  
+  const tabs = [
+    { id: "today", label: "오늘", icon: Flame },
+    { id: "habits", label: "생활습관", icon: Sparkles },
+    { id: "insights", label: "인사이트", icon: BarChart3 },
+    { id: "goals", label: "목표", icon: Target },
+    { id: "diet", label: "식단", icon: Utensils },
+  ];
+  
+  const heatColor = (count) => {
+    if (count === 0) return "bg-stone-100";
+    if (count <= 2) return "bg-rose-200";
+    if (count <= 4) return "bg-rose-400";
+    return "bg-rose-600";
+  };
+  
+  // ============ 인사이트 계산 ============
+  
+  // 1. 최장 연속 일수 (전체 기록 기준)
+  const calculateBestStreak = () => {
+    const dates = Object.keys(exerciseSummary).filter(d => exerciseSummary[d] > 0).sort();
+    if (dates.length === 0) return 0;
+    let best = 1, current = 1;
+    for (let i = 1; i < dates.length; i++) {
+      const diff = (new Date(dates[i]) - new Date(dates[i-1])) / 86400000;
+      if (diff === 1) {
+        current++;
+        best = Math.max(best, current);
+      } else {
+        current = 1;
+      }
+    }
+    return best;
+  };
+  const bestStreak = calculateBestStreak();
+  
+  // 2. 습관별 정착도 (지난 30일)
+  const habitConsistency = habitsList.map(habit => {
+    let count = 0;
+    last30Days.forEach(d => {
+      const dayCompleted = habitDetails[d.date] || [];
+      if (dayCompleted.includes(habit.id)) count++;
+    });
+    return {
+      ...habit,
+      count,
+      percent: Math.round((count / 30) * 100),
+    };
+  }).sort((a, b) => b.percent - a.percent);
+  
+  // 3. 요일별 운동 패턴
+  const dayOfWeekPattern = [0, 0, 0, 0, 0, 0, 0].map((_, dow) => {
+    let total = 0, days = 0;
+    Object.entries(exerciseSummary).forEach(([date, count]) => {
+      if (new Date(date).getDay() === dow) {
+        total += count;
+        if (count > 0) days++;
+      }
+    });
+    return { dow, total, days, avg: days > 0 ? total / days : 0 };
+  });
+  const maxDowAvg = Math.max(...dayOfWeekPattern.map(d => d.avg), 1);
+  
+  // 4. 이번 달 vs 지난 달
+  const thisMonth = today.getMonth();
+  const thisYear = today.getFullYear();
+  const lastMonth = thisMonth === 0 ? 11 : thisMonth - 1;
+  const lastMonthYear = thisMonth === 0 ? thisYear - 1 : thisYear;
+  
+  let tmEx = 0, lmEx = 0, tmDays = 0, lmDays = 0;
+  let tmHab = 0, lmHab = 0, tmHabDays = 0, lmHabDays = 0;
+  
+  Object.entries(exerciseSummary).forEach(([date, count]) => {
+    const d = new Date(date);
+    if (d.getMonth() === thisMonth && d.getFullYear() === thisYear) {
+      tmEx += count;
+      if (count > 0) tmDays++;
+    } else if (d.getMonth() === lastMonth && d.getFullYear() === lastMonthYear) {
+      lmEx += count;
+      if (count > 0) lmDays++;
+    }
+  });
+  Object.entries(habitSummary).forEach(([date, count]) => {
+    const d = new Date(date);
+    if (d.getMonth() === thisMonth && d.getFullYear() === thisYear) {
+      tmHab += count;
+      if (count > 0) tmHabDays++;
+    } else if (d.getMonth() === lastMonth && d.getFullYear() === lastMonthYear) {
+      lmHab += count;
+      if (count > 0) lmHabDays++;
+    }
+  });
+  
+  const tmHabAvg = tmHabDays > 0 ? tmHab / tmHabDays : 0;
+  const lmHabAvg = lmHabDays > 0 ? lmHab / lmHabDays : 0;
+  
+  // 5. 달성한 목표 타임라인
+  const achievedGoals = goals
+    .filter(g => g.achieved && g.achievedDate)
+    .sort((a, b) => b.achievedDate.localeCompare(a.achievedDate));
+  
+  // 데이터 충분도 (며칠치 데이터가 있는지)
+  const totalDataDays = Object.keys(exerciseSummary).filter(d => exerciseSummary[d] > 0).length 
+                     + Object.keys(habitSummary).filter(d => habitSummary[d] > 0).length;
+  const hasEnoughData = totalDataDays >= 3;
+  
+  return (
+    <div className="min-h-screen bg-stone-50 text-stone-900 font-sans">
+      {/* Header */}
+      <div className="bg-gradient-to-br from-stone-100 to-rose-50 px-6 pt-8 pb-6 border-b border-stone-200">
+        <div className="max-w-2xl mx-auto">
+          <div className="flex items-center gap-2 text-rose-700 text-sm mb-2">
+            <Sparkles size={14} />
+            <span className="tracking-wide">EEUN'S 12-WEEK PLAN</span><SyncBadge />
+          </div>
+          <h1 className="text-2xl font-light text-stone-900 mb-1">은님의 셀프 모델 플랜</h1>
+          <p className="text-stone-500 text-sm">{formattedDate}</p>
+          
+          <div className="mt-5 grid grid-cols-3 gap-2">
+            <div className="bg-white/70 backdrop-blur rounded-xl px-3 py-2.5 border border-stone-200/60">
+              <div className="text-[10px] text-stone-500 mb-0.5">연속</div>
+              <div className="flex items-baseline gap-1">
+                <span className="text-xl font-light text-rose-700">{streak}</span>
+                <span className="text-stone-400 text-xs">일</span>
+              </div>
+            </div>
+            <div className="bg-white/70 backdrop-blur rounded-xl px-3 py-2.5 border border-stone-200/60">
+              <div className="text-[10px] text-stone-500 mb-0.5">습관</div>
+              <div className="flex items-baseline gap-1">
+                <span className="text-xl font-light text-rose-700">{todayHabitsCompleted}</span>
+                <span className="text-stone-400 text-xs">/{habitsList.length}</span>
+              </div>
+            </div>
+            <div className="bg-white/70 backdrop-blur rounded-xl px-3 py-2.5 border border-stone-200/60">
+              <div className="text-[10px] text-stone-500 mb-0.5">운동</div>
+              <div className="flex items-baseline gap-1">
+                <span className="text-xl font-light text-rose-700">
+                  {selectedDay === todayDay ? todayExCompleted : "—"}
+                </span>
+                <span className="text-stone-400 text-xs">
+                  {selectedDay === todayDay ? `/${todayWorkout.activities.length}` : ""}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      
+      {/* Tabs */}
+      <div className="sticky top-0 bg-white/95 backdrop-blur z-20 border-b border-stone-200">
+        <div className="max-w-2xl mx-auto flex">
+          {tabs.map(tab => {
+            const Icon = tab.icon;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex-1 flex flex-col items-center gap-1 py-3 transition-colors ${
+                  activeTab === tab.id ? "text-rose-700 border-b-2 border-rose-700" : "text-stone-400 border-b-2 border-transparent"
+                }`}
+              >
+                <Icon size={18} />
+                <span className="text-xs">{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      
+      {/* 달성 배너 */}
+      {achievementBanner && (
+        <div className="max-w-2xl mx-auto px-5 pt-4">
+          <div className="bg-gradient-to-r from-rose-100 to-amber-50 border border-rose-200 rounded-2xl p-4 relative">
+            <button onClick={() => setAchievementBanner(null)} className="absolute top-2 right-2 text-stone-400">
+              <X size={16} />
+            </button>
+            <div className="flex items-start gap-3">
+              <Award size={20} className="text-rose-700 mt-0.5 flex-shrink-0" />
+              <div>
+                <div className="font-medium text-stone-900 text-sm">🎉 목표 달성!</div>
+                <div className="text-sm text-stone-700 mt-1">"{achievementBanner.text}" 축하해요!</div>
+                <div className="mt-2 text-xs text-stone-600 bg-white/60 rounded-lg p-2.5">
+                  <div className="font-medium mb-1">💬 클로드에게 다음 단계 물어보기:</div>
+                  <div>• "이 목표 달성했어, 사진 보여줄게 봐줄래?"</div>
+                  <div>• "다음 단계로 뭘 목표하면 좋을까?"</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      
+      {/* Friday banner */}
+      {isFriday && activeTab === "diet" && (
+        <div className="max-w-2xl mx-auto px-5 pt-4">
+          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-center gap-3">
+            <Package size={20} className="text-amber-700 flex-shrink-0" />
+            <div>
+              <div className="font-medium text-stone-900 text-sm">금요일 = 주문하는 날 📦</div>
+              <div className="text-xs text-stone-600 mt-0.5">아래에서 이번 주 주문할 항목 체크하고 주문하기 누르세요</div>
+            </div>
+          </div>
+        </div>
+      )}
+      
+      <div className="max-w-2xl mx-auto px-5 py-6 pb-24">
+        
+        {/* TODAY TAB */}
+        {activeTab === "today" && (
+          <div className="space-y-5">
+            
+            {/* 30일 히트맵 */}
+            <div className="bg-white rounded-2xl p-5 border border-stone-200">
+              <div className="flex items-center justify-between mb-3">
+                <h2 className="font-medium text-stone-900 flex items-center gap-2">
+                  <TrendingUp size={16} className="text-rose-700" />
+                  지난 30일 활동
+                </h2>
+                <div className="text-xs text-stone-500">
+                  총 {totalEx}회 · {activeDays}일 운동
+                </div>
+              </div>
+              
+              <div className="grid grid-cols-10 gap-1">
+                {last30Days.map((d, i) => (
+                  <div 
+                    key={i}
+                    className={`aspect-square rounded ${heatColor(d.exCount)} ${
+                      d.isToday ? "ring-2 ring-rose-700 ring-offset-1" : ""
+                    }`}
+                    title={`${d.date} - 운동 ${d.exCount}개`}
+                  />
+                ))}
+              </div>
+              
+              <div className="mt-3 flex items-center justify-between text-xs text-stone-500">
+                <span>30일 전</span>
+                <div className="flex items-center gap-1">
+                  <span>적음</span>
+                  <div className="w-3 h-3 rounded bg-stone-100" />
+                  <div className="w-3 h-3 rounded bg-rose-200" />
+                  <div className="w-3 h-3 rounded bg-rose-400" />
+                  <div className="w-3 h-3 rounded bg-rose-600" />
+                  <span>많음</span>
+                </div>
+                <span>오늘</span>
+              </div>
+              
+              <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+                <div className="bg-stone-50 rounded-lg p-2">
+                  <div className="text-xs text-stone-500">연속</div>
+                  <div className="text-base font-medium text-stone-900">{streak}일</div>
+                </div>
+                <div className="bg-stone-50 rounded-lg p-2">
+                  <div className="text-xs text-stone-500">이번 주</div>
+                  <div className="text-base font-medium text-stone-900">{thisWeekTotal}회</div>
+                </div>
+                <div className="bg-stone-50 rounded-lg p-2">
+                  <div className="text-xs text-stone-500">달성 목표</div>
+                  <div className="text-base font-medium text-stone-900">{achievedCount}개</div>
+                </div>
+              </div>
+            </div>
+            
+            {/* 요일 선택 */}
+            <div className="bg-white rounded-2xl p-4 border border-stone-200">
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-sm text-stone-600">요일별 운동</span>
+                <div className="flex gap-2 items-center">
+                  <button 
+                    onClick={() => setEditMode(!editMode)}
+                    className={`text-xs px-2.5 py-1 rounded-full ${
+                      editMode ? "bg-rose-700 text-white" : "bg-stone-100 text-stone-600"
+                    }`}
+                  >
+                    {editMode ? "✓ 편집 완료" : "✎ 편집"}
+                  </button>
+                  {selectedDay !== todayDay && (
+                    <button onClick={() => setSelectedDay(todayDay)} className="text-xs text-rose-700 underline">
+                      오늘로
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="flex gap-1.5">
+                {DAY_NAMES.map((d, i) => (
+                  <button
+                    key={i}
+                    onClick={() => setSelectedDay(i)}
+                    className={`flex-1 py-2.5 rounded-lg text-sm transition-all ${
+                      selectedDay === i ? "bg-rose-700 text-white" : 
+                      i === todayDay ? "bg-rose-100 text-rose-700" : "bg-stone-100 text-stone-500"
+                    }`}
+                  >
+                    {d}
+                  </button>
+                ))}
+              </div>
+            </div>
+            
+            {/* 운동 리스트 */}
+            <div className="bg-white rounded-2xl border border-stone-200 overflow-hidden">
+              <div className="px-5 py-4 border-b border-stone-100 bg-gradient-to-r from-rose-50/50 to-transparent">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="flex items-center gap-2 mb-1">
+                      <Dumbbell size={16} className="text-rose-700" />
+                      <span className="text-xs text-stone-500 uppercase tracking-wider">{DAY_NAMES[selectedDay]}요일</span>
+                    </div>
+                    <h2 className="text-lg font-medium text-stone-900">{todayWorkout.name}</h2>
+                  </div>
+                  {editMode && (
+                    <button onClick={resetRoutines} className="text-xs text-stone-500 flex items-center gap-1">
+                      <RotateCcw size={12} /> 기본값
+                    </button>
+                  )}
+                </div>
+              </div>
+              
+              <div className="divide-y divide-stone-100">
+                {todayWorkout.activities.map((activity) => {
+                  const checked = exercises[activity.id];
+                  const isToday = selectedDay === todayDay;
+                  const isEditing = editingExercise === activity.id;
+                  
+                  if (isEditing) {
+                    return (
+                      <div key={activity.id} className="p-4 bg-stone-50 space-y-2">
+                        <input
+                          defaultValue={activity.name}
+                          id={`name-${activity.id}`}
+                          className="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg"
+                          placeholder="운동 이름"
+                        />
+                        <input
+                          defaultValue={activity.detail}
+                          id={`detail-${activity.id}`}
+                          className="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg"
+                          placeholder="세트 × 횟수, 설명"
+                        />
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => {
+                              const name = document.getElementById(`name-${activity.id}`).value;
+                              const detail = document.getElementById(`detail-${activity.id}`).value;
+                              editExercise(selectedDay, activity.id, name, detail);
+                              setEditingExercise(null);
+                            }}
+                            className="flex-1 bg-rose-700 text-white text-xs py-2 rounded-lg"
+                          >
+                            저장
+                          </button>
+                          <button onClick={() => setEditingExercise(null)} className="px-4 text-xs text-stone-500">
+                            취소
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+                  
+                  return (
+                    <div key={activity.id} className="px-5 py-3.5 flex items-start gap-3">
+                      <button
+                        onClick={() => isToday && !editMode && toggleExercise(activity.id)}
+                        disabled={!isToday || editMode}
+                        className={`mt-0.5 w-5 h-5 rounded-md border-2 flex items-center justify-center flex-shrink-0 ${
+                          checked ? "bg-rose-700 border-rose-700" : "border-stone-300 bg-white"
+                        } ${(!isToday || editMode) ? "opacity-60" : ""}`}
+                      >
+                        {checked && <Check size={12} className="text-white" strokeWidth={3} />}
+                      </button>
+                      <div className="flex-1">
+                        <div className={`font-medium text-sm ${checked && !editMode ? "text-stone-400 line-through" : "text-stone-900"}`}>
+                          {activity.name}
+                        </div>
+                        <div className="text-xs text-stone-500 mt-0.5">{activity.detail}</div>
+                        
+                        {editMode && (
+                          <div className="mt-2 flex items-center gap-2 flex-wrap">
+                            <button
+                              onClick={() => setEditingExercise(activity.id)}
+                              className="text-xs px-2 py-1 bg-stone-100 rounded-md flex items-center gap-1"
+                            >
+                              <Pencil size={11} /> 수정
+                            </button>
+                            <select
+                              value=""
+                              onChange={(e) => {
+                                if (e.target.value !== "") {
+                                  moveExercise(selectedDay, activity.id, parseInt(e.target.value));
+                                }
+                              }}
+                              className="text-xs px-2 py-1 bg-stone-100 rounded-md border-0"
+                            >
+                              <option value="">→ 이동</option>
+                              {DAY_NAMES.map((d, i) => i !== selectedDay && (
+                                <option key={i} value={i}>{d}요일</option>
+                              ))}
+                            </select>
+                            <button
+                              onClick={() => deleteExercise(selectedDay, activity.id)}
+                              className="text-xs px-2 py-1 bg-rose-50 text-rose-700 rounded-md flex items-center gap-1"
+                            >
+                              <Trash2 size={11} /> 삭제
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+                
+                {editMode && (
+                  <div className="p-4 bg-stone-50">
+                    {showAddExercise ? (
+                      <div className="space-y-2">
+                        <input
+                          value={newExName}
+                          onChange={(e) => setNewExName(e.target.value)}
+                          placeholder="운동 이름 (예: 스쿼트)"
+                          className="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg"
+                        />
+                        <input
+                          value={newExDetail}
+                          onChange={(e) => setNewExDetail(e.target.value)}
+                          placeholder="세트 × 횟수, 설명"
+                          className="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg"
+                        />
+                        <div className="flex gap-2">
+                          <button onClick={addExercise} className="flex-1 bg-rose-700 text-white text-xs py-2 rounded-lg">
+                            추가
+                          </button>
+                          <button onClick={() => setShowAddExercise(false)} className="px-4 text-xs text-stone-500">
+                            취소
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        onClick={() => setShowAddExercise(true)}
+                        className="w-full py-2 border-2 border-dashed border-stone-300 rounded-lg text-sm text-stone-500 flex items-center justify-center gap-1"
+                      >
+                        <Plus size={14} /> {DAY_NAMES[selectedDay]}요일 운동 추가
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+            
+            {selectedDay !== todayDay && !editMode && (
+              <div className="text-center text-xs text-stone-400">
+                다른 요일은 미리보기만 가능. 체크는 오늘 날짜에서만!
+              </div>
+            )}
+          </div>
+        )}
+        
+        {/* INSIGHTS TAB */}
+        {activeTab === "insights" && (
+          <div className="space-y-5">
+            
+            {!hasEnoughData && (
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4">
+                <div className="text-sm font-medium text-stone-900 mb-1">📊 데이터 모으는 중</div>
+                <div className="text-xs text-stone-600">
+                  매일 운동·습관 체크하시면 점점 풍부한 인사이트가 보여요. 최소 3-7일 정도 쌓이면 패턴이 드러나기 시작해요!
+                </div>
+              </div>
+            )}
+            
+            {/* 핵심 지표 3개 */}
+            <div className="grid grid-cols-3 gap-2">
+              <div className="bg-white rounded-2xl p-4 border border-stone-200 text-center">
+                <div className="text-[10px] text-stone-500 uppercase tracking-wider mb-1">최장 연속</div>
+                <div className="text-2xl font-light text-rose-700">{bestStreak}</div>
+                <div className="text-[10px] text-stone-400">일</div>
+              </div>
+              <div className="bg-white rounded-2xl p-4 border border-stone-200 text-center">
+                <div className="text-[10px] text-stone-500 uppercase tracking-wider mb-1">이번 달</div>
+                <div className="text-2xl font-light text-rose-700">{tmDays}</div>
+                <div className="text-[10px] text-stone-400">운동 일수</div>
+              </div>
+              <div className="bg-white rounded-2xl p-4 border border-stone-200 text-center">
+                <div className="text-[10px] text-stone-500 uppercase tracking-wider mb-1">습관 평균</div>
+                <div className="text-2xl font-light text-rose-700">
+                  {tmHabAvg > 0 ? tmHabAvg.toFixed(1) : "—"}
+                </div>
+                <div className="text-[10px] text-stone-400">/{habitsList.length}</div>
+              </div>
+            </div>
+            
+            {/* 1. 습관별 정착도 */}
+            <div className="bg-white rounded-2xl p-5 border border-stone-200">
+              <h3 className="font-medium text-stone-900 mb-1 flex items-center gap-2">
+                <Sparkles size={16} className="text-rose-700" />
+                습관 정착도
+              </h3>
+              <div className="text-xs text-stone-500 mb-4">지난 30일 중 며칠 지켰는지</div>
+              
+              <div className="space-y-2.5">
+                {habitConsistency.map((habit, i) => {
+                  const Icon = ICON_MAP[habit.iconName] || Sparkle;
+                  const isTop = i === 0 && habit.percent > 0;
+                  const isBottom = i === habitConsistency.length - 1 && habit.percent < 30;
+                  return (
+                    <div key={habit.id}>
+                      <div className="flex items-center gap-2 mb-1">
+                        <Icon size={12} className="text-stone-500 flex-shrink-0" />
+                        <div className="text-xs text-stone-700 flex-1 truncate">{habit.name}</div>
+                        {isTop && <span className="text-[10px] text-rose-700">🏆 베스트</span>}
+                        {isBottom && <span className="text-[10px] text-stone-400">💡 보강 필요</span>}
+                        <div className="text-xs text-stone-600 font-medium w-12 text-right">
+                          {habit.count}/30
+                        </div>
+                      </div>
+                      <div className="h-2 bg-stone-100 rounded-full overflow-hidden">
+                        <div 
+                          className={`h-full transition-all ${
+                            habit.percent >= 70 ? "bg-rose-600" : 
+                            habit.percent >= 40 ? "bg-rose-400" : 
+                            "bg-rose-200"
+                          }`}
+                          style={{ width: `${habit.percent}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+            
+            {/* 2. 요일별 운동 패턴 */}
+            <div className="bg-white rounded-2xl p-5 border border-stone-200">
+              <h3 className="font-medium text-stone-900 mb-1 flex items-center gap-2">
+                <CalIcon size={16} className="text-rose-700" />
+                요일별 운동 패턴
+              </h3>
+              <div className="text-xs text-stone-500 mb-4">평균적으로 가장 활발한 요일</div>
+              
+              <div className="flex items-end justify-between gap-1.5 h-32">
+                {dayOfWeekPattern.map((d) => {
+                  const heightPct = (d.avg / maxDowAvg) * 100;
+                  const isToday = d.dow === todayDay;
+                  return (
+                    <div key={d.dow} className="flex-1 flex flex-col items-center gap-1.5">
+                      <div className="text-[10px] text-stone-500 font-medium">
+                        {d.avg > 0 ? d.avg.toFixed(1) : ""}
+                      </div>
+                      <div className="w-full flex-1 bg-stone-50 rounded-t-lg relative overflow-hidden flex items-end">
+                        <div 
+                          className={`w-full transition-all rounded-t-lg ${
+                            isToday ? "bg-rose-700" : "bg-rose-300"
+                          }`}
+                          style={{ height: `${heightPct}%`, minHeight: d.avg > 0 ? "4px" : "0" }}
+                        />
+                      </div>
+                      <div className={`text-xs ${isToday ? "text-rose-700 font-medium" : "text-stone-500"}`}>
+                        {DAY_NAMES[d.dow]}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              
+              {(() => {
+                const sorted = [...dayOfWeekPattern].sort((a, b) => b.avg - a.avg);
+                const top = sorted[0];
+                const bottom = sorted.find(d => d.days > 0 && d.avg < top.avg);
+                if (top.avg === 0) return null;
+                return (
+                  <div className="mt-3 text-xs text-stone-600 bg-stone-50 rounded-lg p-3">
+                    💪 <b className="text-rose-700">{DAY_NAMES[top.dow]}요일</b>이 가장 활발해요
+                    {bottom && <> · 보강할 요일: <b>{DAY_NAMES[bottom.dow]}요일</b></>}
+                  </div>
+                );
+              })()}
+            </div>
+            
+            {/* 3. 이번 달 vs 지난 달 */}
+            <div className="bg-white rounded-2xl p-5 border border-stone-200">
+              <h3 className="font-medium text-stone-900 mb-4 flex items-center gap-2">
+                <TrendingUp size={16} className="text-rose-700" />
+                월별 비교
+              </h3>
+              
+              <div className="space-y-4">
+                <div>
+                  <div className="text-xs text-stone-600 mb-2 flex items-center justify-between">
+                    <span>운동 일수</span>
+                    {tmDays !== lmDays && (
+                      <span className={tmDays > lmDays ? "text-rose-700 font-medium" : "text-stone-400"}>
+                        {tmDays > lmDays ? "↑" : "↓"} {Math.abs(tmDays - lmDays)}일
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="bg-stone-50 rounded-lg p-3 text-center">
+                      <div className="text-[10px] text-stone-500">지난 달</div>
+                      <div className="text-lg font-light">{lmDays}일</div>
+                    </div>
+                    <div className="bg-rose-50 rounded-lg p-3 text-center">
+                      <div className="text-[10px] text-rose-700">이번 달</div>
+                      <div className="text-lg font-light text-rose-700">{tmDays}일</div>
+                    </div>
+                  </div>
+                </div>
+                
+                <div>
+                  <div className="text-xs text-stone-600 mb-2 flex items-center justify-between">
+                    <span>총 운동 횟수</span>
+                    {tmEx !== lmEx && (
+                      <span className={tmEx > lmEx ? "text-rose-700 font-medium" : "text-stone-400"}>
+                        {tmEx > lmEx ? "↑" : "↓"} {Math.abs(tmEx - lmEx)}회
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="bg-stone-50 rounded-lg p-3 text-center">
+                      <div className="text-[10px] text-stone-500">지난 달</div>
+                      <div className="text-lg font-light">{lmEx}회</div>
+                    </div>
+                    <div className="bg-rose-50 rounded-lg p-3 text-center">
+                      <div className="text-[10px] text-rose-700">이번 달</div>
+                      <div className="text-lg font-light text-rose-700">{tmEx}회</div>
+                    </div>
+                  </div>
+                </div>
+                
+                <div>
+                  <div className="text-xs text-stone-600 mb-2 flex items-center justify-between">
+                    <span>일평균 습관 완료</span>
+                    {Math.abs(tmHabAvg - lmHabAvg) > 0.1 && (
+                      <span className={tmHabAvg > lmHabAvg ? "text-rose-700 font-medium" : "text-stone-400"}>
+                        {tmHabAvg > lmHabAvg ? "↑" : "↓"} {Math.abs(tmHabAvg - lmHabAvg).toFixed(1)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="bg-stone-50 rounded-lg p-3 text-center">
+                      <div className="text-[10px] text-stone-500">지난 달</div>
+                      <div className="text-lg font-light">{lmHabAvg.toFixed(1)}</div>
+                    </div>
+                    <div className="bg-rose-50 rounded-lg p-3 text-center">
+                      <div className="text-[10px] text-rose-700">이번 달</div>
+                      <div className="text-lg font-light text-rose-700">{tmHabAvg.toFixed(1)}</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            
+            {/* 4. 달성 목표 타임라인 */}
+            <div className="bg-white rounded-2xl p-5 border border-stone-200">
+              <h3 className="font-medium text-stone-900 mb-1 flex items-center gap-2">
+                <Award size={16} className="text-rose-700" />
+                달성 목표 타임라인
+              </h3>
+              <div className="text-xs text-stone-500 mb-4">
+                지금까지 달성한 목표 {achievedGoals.length}개
+              </div>
+              
+              {achievedGoals.length > 0 ? (
+                <div className="space-y-2">
+                  {achievedGoals.map((goal, i) => (
+                    <div key={goal.id} className="flex items-start gap-3 border-l-2 border-rose-300 pl-3 py-1">
+                      <div className="flex-1">
+                        <div className="text-sm text-stone-900 font-medium">{goal.text}</div>
+                        <div className="text-xs text-stone-500 mt-0.5">
+                          {goal.category} · {goal.achievedDate}
+                          {i === 0 && <span className="ml-2 text-rose-700">최근 달성</span>}
+                        </div>
+                      </div>
+                      <Award size={14} className="text-rose-400 mt-1" />
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-center py-6 text-xs text-stone-400">
+                  아직 달성한 목표가 없어요. 작은 것부터 하나씩!
+                </div>
+              )}
+            </div>
+            
+            {/* 5. 종합 인사이트 메시지 */}
+            {hasEnoughData && (
+              <div className="bg-gradient-to-br from-rose-50 to-amber-50 rounded-2xl p-5 border border-rose-100">
+                <div className="text-xs text-rose-700 font-medium mb-2 uppercase tracking-wider">
+                  💡 이번 달 인사이트
+                </div>
+                <div className="text-sm text-stone-700 leading-relaxed space-y-2">
+                  {tmDays > lmDays && lmDays > 0 && (
+                    <div>📈 지난 달보다 <b className="text-rose-700">{tmDays - lmDays}일</b> 더 운동했어요. 페이스 좋아요!</div>
+                  )}
+                  {bestStreak >= 7 && (
+                    <div>🔥 최장 <b className="text-rose-700">{bestStreak}일 연속</b> 기록 — 습관이 자리 잡고 있어요</div>
+                  )}
+                  {habitConsistency[0]?.percent >= 70 && (
+                    <div>⭐ <b>"{habitConsistency[0].name}"</b> 정착률 {habitConsistency[0].percent}% — 이미 일상이 됐네요</div>
+                  )}
+                  {habitConsistency.find(h => h.percent < 30) && (
+                    <div className="text-stone-600">
+                      💭 <b className="text-stone-700">"{habitConsistency[habitConsistency.length-1].name}"</b>은 아직 약해요. 트리거 만들어볼까요?
+                    </div>
+                  )}
+                  {achievedGoals.length >= 3 && (
+                    <div>🏆 목표 {achievedGoals.length}개 달성! 클로드와 다음 단계 상의해보세요</div>
+                  )}
+                  {tmDays === 0 && lmDays === 0 && (
+                    <div>오늘부터 시작이에요. 작은 한 걸음이 한 달 후 큰 변화로 돌아와요. 💪</div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+        
+        {/* GOALS TAB */}
+        {activeTab === "goals" && (
+          <div className="space-y-5">
+            
+            <div className="bg-white rounded-2xl p-5 border border-stone-200">
+              <h2 className="font-medium text-stone-900 mb-4 flex items-center gap-2">
+                <Award size={16} className="text-rose-700" />
+                목표 진행 현황
+              </h2>
+              <div className="grid grid-cols-3 gap-2">
+                <div className="bg-stone-50 rounded-xl p-3 text-center">
+                  <div className="text-xs text-stone-500">전체</div>
+                  <div className="text-lg font-light">{goals.length}</div>
+                </div>
+                <div className="bg-rose-50 rounded-xl p-3 text-center">
+                  <div className="text-xs text-rose-700">달성</div>
+                  <div className="text-lg font-light text-rose-700">{achievedCount}</div>
+                </div>
+                <div className="bg-stone-50 rounded-xl p-3 text-center">
+                  <div className="text-xs text-stone-500">진행률</div>
+                  <div className="text-lg font-light">
+                    {goals.length > 0 ? Math.round(achievedCount / goals.length * 100) : 0}%
+                  </div>
+                </div>
+              </div>
+              <div className="mt-3 h-2 bg-stone-100 rounded-full overflow-hidden">
+                <div 
+                  className="h-full bg-rose-700 transition-all"
+                  style={{ width: `${goals.length > 0 ? achievedCount / goals.length * 100 : 0}%` }}
+                />
+              </div>
+            </div>
+            
+            <div className="bg-white rounded-2xl p-5 border border-stone-200">
+              <div className="flex items-center gap-2 mb-4">
+                <Camera size={16} className="text-rose-700" />
+                <h2 className="font-medium text-stone-900">12주 로드맵</h2>
+              </div>
+              <div className="space-y-3">
+                {ROADMAP.map((r, i) => (
+                  <div key={i} className="flex gap-3">
+                    <div className="flex flex-col items-center">
+                      <div className="w-9 h-9 rounded-full bg-rose-100 text-rose-700 text-xs font-medium flex items-center justify-center flex-shrink-0">
+                        {r.week}
+                      </div>
+                      {i < ROADMAP.length - 1 && <div className="w-px flex-1 bg-stone-200 mt-1" />}
+                    </div>
+                    <div className="flex-1 pb-3 text-sm text-stone-700">{r.goal}</div>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-3 text-xs text-stone-600 bg-rose-50 border border-rose-100 rounded-lg p-3 flex items-start gap-2">
+                <Camera size={14} className="text-rose-700 mt-0.5 flex-shrink-0" />
+                <div>
+                  <div className="font-medium text-stone-900">4주마다 사진 기록</div>
+                  <div className="mt-0.5">정면/측면/후면 촬영 후 클로드에게 보여주고 변화 상담받기</div>
+                </div>
+              </div>
+            </div>
+            
+            {Object.entries(goalsByCategory).map(([category, items]) => (
+              <div key={category} className="bg-white rounded-2xl p-5 border border-stone-200">
+                <h3 className="text-sm font-medium text-rose-700 uppercase tracking-wider mb-3">{category}</h3>
+                <div className="space-y-2">
+                  {items.map(goal => (
+                    <div
+                      key={goal.id}
+                      className={`flex items-start gap-3 p-3 rounded-xl border transition-all ${
+                        goal.achieved ? "bg-rose-50/50 border-rose-200" : "bg-white border-stone-200"
+                      }`}
+                    >
+                      <button
+                        onClick={() => toggleGoal(goal.id)}
+                        className={`mt-0.5 w-5 h-5 rounded-md border-2 flex items-center justify-center flex-shrink-0 ${
+                          goal.achieved ? "bg-rose-700 border-rose-700" : "border-stone-300 bg-white"
+                        }`}
+                      >
+                        {goal.achieved && <Check size={12} className="text-white" strokeWidth={3} />}
+                      </button>
+                      <div className="flex-1">
+                        <div className={`text-sm ${goal.achieved ? "text-stone-500 line-through" : "text-stone-900"}`}>
+                          {goal.text}
+                        </div>
+                        {goal.achievedDate && (
+                          <div className="text-xs text-rose-700 mt-0.5">
+                            ✨ {goal.achievedDate} 달성
+                          </div>
+                        )}
+                      </div>
+                      <button onClick={() => deleteGoal(goal.id)} className="text-stone-300 hover:text-rose-700">
+                        <X size={14} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+            
+            <div className="bg-white rounded-2xl p-5 border border-stone-200">
+              <h3 className="text-sm font-medium text-stone-900 mb-3 flex items-center gap-2">
+                <Plus size={14} /> 새 목표 추가
+              </h3>
+              <div className="space-y-2">
+                <select
+                  value={newGoalCategory}
+                  onChange={(e) => setNewGoalCategory(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg bg-white"
+                >
+                  <option value="체형">체형</option>
+                  <option value="라인">라인</option>
+                  <option value="콘텐츠">콘텐츠</option>
+                  <option value="건강">건강</option>
+                  <option value="기타">기타</option>
+                </select>
+                <input
+                  value={newGoalText}
+                  onChange={(e) => setNewGoalText(e.target.value)}
+                  placeholder="목표 내용 (예: 백리스 드레스 촬영)"
+                  className="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg"
+                />
+                <button onClick={addGoal} className="w-full bg-rose-700 text-white text-sm py-2 rounded-lg">
+                  목표 추가
+                </button>
+              </div>
+              
+              <div className="mt-4 text-xs text-stone-600 bg-stone-50 rounded-lg p-3">
+                💬 클로드와 상의해서 목표 잡고 싶으면 채팅으로:<br/>
+                <span className="text-stone-500">"내 사진 보고 다음 목표 추천해줘"</span>
+              </div>
+            </div>
+          </div>
+        )}
+        
+        {/* DIET TAB */}
+        {activeTab === "diet" && (
+          <div className="space-y-5">
+            
+            {orderHistory.length > 0 && (
+              <button
+                onClick={() => setShowOrderHistory(!showOrderHistory)}
+                className="w-full bg-white border border-stone-200 rounded-2xl p-4 flex items-center justify-between"
+              >
+                <div className="flex items-center gap-2">
+                  <Package size={16} className="text-rose-700" />
+                  <span className="text-sm font-medium">주문 내역 ({orderHistory.length}회)</span>
+                </div>
+                <span className="text-xs text-stone-500">
+                  {showOrderHistory ? "▲ 접기" : "▼ 보기"}
+                </span>
+              </button>
+            )}
+            
+            {showOrderHistory && (
+              <div className="bg-white rounded-2xl p-5 border border-stone-200">
+                <h3 className="text-sm font-medium text-stone-900 mb-3">📦 주문 히스토리</h3>
+                <div className="space-y-3 max-h-96 overflow-y-auto">
+                  {orderHistory.map((order, idx) => (
+                    <div key={order.id} className="border-l-2 border-rose-300 pl-3 py-2">
+                      <div className="flex items-baseline justify-between mb-1.5">
+                        <div className="text-sm font-medium text-stone-900">
+                          {order.date} {idx === 0 && <span className="text-xs text-rose-700">(최근)</span>}
+                        </div>
+                        <div className="text-xs text-stone-500">{order.count}개 항목</div>
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {order.items.map((item, i) => (
+                          <span key={i} className="text-xs bg-stone-100 text-stone-700 px-2 py-0.5 rounded-full">
+                            {item.name}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                
+                <div className="mt-4 pt-4 border-t border-stone-100">
+                  <div className="text-xs font-medium text-stone-700 mb-2">자주 주문한 항목 TOP 5</div>
+                  {(() => {
+                    const counts = {};
+                    orderHistory.forEach(o => o.items.forEach(it => {
+                      counts[it.name] = (counts[it.name] || 0) + 1;
+                    }));
+                    const top5 = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 5);
+                    const max = top5[0]?.[1] || 1;
+                    return (
+                      <div className="space-y-1.5">
+                        {top5.map(([name, count]) => (
+                          <div key={name} className="flex items-center gap-2">
+                            <div className="text-xs text-stone-700 w-32 truncate">{name}</div>
+                            <div className="flex-1 h-2 bg-stone-100 rounded-full overflow-hidden">
+                              <div className="h-full bg-rose-400" style={{ width: `${count/max*100}%` }} />
+                            </div>
+                            <div className="text-xs text-stone-500 w-8 text-right">{count}회</div>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                </div>
+              </div>
+            )}
+            
+            <div className="bg-white rounded-2xl p-5 border border-stone-200">
+              <h2 className="font-medium text-stone-900 mb-3 flex items-center gap-2">
+                <Apple size={16} className="text-rose-700" />
+                매일 영양 목표
+              </h2>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="bg-stone-50 rounded-xl p-3">
+                  <div className="text-xs text-stone-500">단백질</div>
+                  <div className="text-lg font-light">74g</div>
+                </div>
+                <div className="bg-stone-50 rounded-xl p-3">
+                  <div className="text-xs text-stone-500">물</div>
+                  <div className="text-lg font-light">2L</div>
+                </div>
+              </div>
+            </div>
+            
+            <div className="bg-white rounded-2xl p-5 border border-stone-200">
+              <h2 className="font-medium text-stone-900 mb-4">식사 템플릿 (택1 로테이션)</h2>
+              {[
+                { title: "아침", icon: Coffee, items: [
+                  "그릭요거트 + 블루베리 + 견과류 + 꿀",
+                  "계란 2개 스크램블 + 아보카도 ½ + 토마토",
+                ]},
+                { title: "점심", icon: Sun, items: [
+                  "연어 덮밥: 잡곡밥 + 구운 연어 + 아보카도 + 시금치",
+                  "닭가슴살 샐러드볼 + 파프리카 + 견과류 + 올리브오일",
+                  "고구마 + 계란 3개 + 양배추 찜",
+                ]},
+                { title: "저녁", icon: Moon, items: [
+                  "닭가슴살 + 브로콜리 찜 + 토마토",
+                  "연어 + 시금치 볶음 + 비트 슬라이스",
+                  "계란 후라이 2개 + 양배추 샐러드",
+                ]},
+                { title: "간식", icon: Apple, items: [
+                  "운동 후: 그릭요거트 또는 두유 + 바나나",
+                  "출출할 때: 견과류 한 봉",
+                ]},
+              ].map((meal, i) => {
+                const Icon = meal.icon;
+                return (
+                  <div key={i} className="mb-4 last:mb-0">
+                    <div className="flex items-center gap-2 mb-2">
+                      <Icon size={14} className="text-rose-700" />
+                      <span className="text-sm font-medium">{meal.title}</span>
+                    </div>
+                    <div className="space-y-1.5 ml-6">
+                      {meal.items.map((item, j) => (
+                        <div key={j} className="text-sm text-stone-600 flex gap-2">
+                          <span className="text-stone-300">{String.fromCharCode(65 + j)}.</span>
+                          <span>{item}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            
+            <div className="bg-white rounded-2xl p-5 border border-stone-200">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="font-medium text-stone-900 flex items-center gap-2">
+                  <ShoppingBag size={16} className="text-rose-700" />
+                  쿠팡 장보기
+                </h2>
+                <span className="text-xs text-stone-500">매주 금요일 주문</span>
+              </div>
+              
+              {SHOPPING_LIST.map((cat, i) => (
+                <div key={i} className="mb-4 last:mb-0">
+                  <div className="text-xs font-medium text-rose-700 uppercase tracking-wider mb-2">
+                    {cat.category}
+                  </div>
+                  <div className="space-y-1">
+                    {cat.items.map(item => {
+                      const checked = shopping[item.id];
+                      return (
+                        <button
+                          key={item.id}
+                          onClick={() => toggleShopping(item.id)}
+                          className="w-full flex items-center gap-3 py-2 px-2 rounded-lg hover:bg-stone-50 text-left"
+                        >
+                          <div className={`w-5 h-5 rounded-md border-2 flex items-center justify-center flex-shrink-0 ${
+                            checked ? "bg-rose-700 border-rose-700" : "border-stone-300 bg-white"
+                          }`}>
+                            {checked && <Check size={12} className="text-white" strokeWidth={3} />}
+                          </div>
+                          <div className="flex-1 flex justify-between items-baseline">
+                            <span className={`text-sm ${checked ? "text-stone-900 font-medium" : "text-stone-700"}`}>
+                              {item.name}
+                              {item.basic && <span className="ml-1 text-[10px] text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded-full">기본</span>}
+                            </span>
+                            <span className="text-xs text-stone-400">{item.amount}</span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+              
+              {customItems.length > 0 && (
+                <div className="mb-4">
+                  <div className="text-xs font-medium text-rose-700 uppercase tracking-wider mb-2">+ 추가 항목</div>
+                  <div className="space-y-1">
+                    {customItems.map(item => {
+                      const checked = shopping[item.id];
+                      return (
+                        <div key={item.id} className="flex items-center gap-2">
+                          <button
+                            onClick={() => toggleShopping(item.id)}
+                            className="flex-1 flex items-center gap-3 py-2 px-2 rounded-lg hover:bg-stone-50 text-left"
+                          >
+                            <div className={`w-5 h-5 rounded-md border-2 flex items-center justify-center flex-shrink-0 ${
+                              checked ? "bg-rose-700 border-rose-700" : "border-stone-300 bg-white"
+                            }`}>
+                              {checked && <Check size={12} className="text-white" strokeWidth={3} />}
+                            </div>
+                            <div className="flex-1 flex justify-between items-baseline">
+                              <span className={`text-sm ${checked ? "text-stone-900 font-medium" : "text-stone-700"}`}>
+                                {item.name}
+                              </span>
+                              <span className="text-xs text-stone-400">{item.amount}</span>
+                            </div>
+                          </button>
+                          <button onClick={() => removeCustomItem(item.id)} className="text-stone-300 hover:text-rose-700 px-2">
+                            <X size={14} />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+              
+              <div className="mt-4 pt-4 border-t border-stone-100">
+                <div className="text-xs font-medium text-stone-700 mb-2">+ 이번 주 추가로 살 것</div>
+                <div className="flex gap-2">
+                  <input
+                    value={newItemName}
+                    onChange={(e) => setNewItemName(e.target.value)}
+                    placeholder="항목 (예: 사과)"
+                    className="flex-1 px-3 py-2 text-sm border border-stone-300 rounded-lg"
+                  />
+                  <input
+                    value={newItemAmount}
+                    onChange={(e) => setNewItemAmount(e.target.value)}
+                    placeholder="수량"
+                    className="w-20 px-3 py-2 text-sm border border-stone-300 rounded-lg"
+                  />
+                  <button onClick={addCustomItem} className="bg-stone-200 text-stone-700 px-3 rounded-lg">
+                    <Plus size={14} />
+                  </button>
+                </div>
+              </div>
+              
+              <div className="mt-5 pt-5 border-t border-stone-100">
+                <button
+                  onClick={placeOrder}
+                  className="w-full bg-rose-700 text-white py-3 rounded-xl font-medium flex items-center justify-center gap-2 active:bg-rose-800"
+                >
+                  <Package size={16} />
+                  주문하기 ({Object.values(shopping).filter(Boolean).length}개)
+                </button>
+                <div className="text-[11px] text-stone-500 text-center mt-2">
+                  주문 시 히스토리에 기록되고 리스트는 기본 항목만 남게 초기화돼요
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+        
+        {/* HABITS TAB */}
+        {activeTab === "habits" && (
+          <div className="space-y-5">
+            <div className="bg-white rounded-2xl p-5 border border-stone-200">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="font-medium text-stone-900 flex items-center gap-2">
+                  <Sparkles size={16} className="text-rose-700" />
+                  오늘의 체크리스트
+                </h2>
+                <div className="flex gap-2 items-center">
+                  <span className="text-xs text-stone-500">{todayHabitsCompleted}/{habitsList.length}</span>
+                  <button 
+                    onClick={() => setHabitEditMode(!habitEditMode)}
+                    className={`text-xs px-2.5 py-1 rounded-full ${
+                      habitEditMode ? "bg-rose-700 text-white" : "bg-stone-100 text-stone-600"
+                    }`}
+                  >
+                    {habitEditMode ? "✓ 완료" : "✎ 편집"}
+                  </button>
+                  {habitEditMode && (
+                    <button onClick={resetHabits} className="text-xs text-stone-500 flex items-center gap-1">
+                      <RotateCcw size={12} /> 기본값
+                    </button>
+                  )}
+                </div>
+              </div>
+              
+              <div className="space-y-2">
+                {habitsList.map(habit => {
+                  const checked = habits[habit.id];
+                  const Icon = ICON_MAP[habit.iconName] || Sparkle;
+                  const isEditing = editingHabit === habit.id;
+                  
+                  if (isEditing) {
+                    return (
+                      <div key={habit.id} className="p-3 bg-stone-50 rounded-xl space-y-2">
+                        <input
+                          value={editHabitName}
+                          onChange={(e) => setEditHabitName(e.target.value)}
+                          className="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg"
+                          placeholder="습관 이름"
+                        />
+                        <textarea
+                          value={editHabitDesc}
+                          onChange={(e) => setEditHabitDesc(e.target.value)}
+                          className="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg resize-none"
+                          placeholder="설명 (선택) - 어떻게 하는 건지, 왜 중요한지 등"
+                          rows={3}
+                        />
+                        <div>
+                          <div className="text-xs text-stone-500 mb-1.5">아이콘 선택</div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {ICON_OPTIONS.map(name => {
+                              const IconComp = ICON_MAP[name];
+                              return (
+                                <button
+                                  key={name}
+                                  onClick={() => setEditHabitIcon(name)}
+                                  className={`p-2 border rounded-lg ${
+                                    editHabitIcon === name ? "bg-rose-100 border-rose-300" : "bg-white border-stone-300"
+                                  }`}
+                                >
+                                  <IconComp size={14} />
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => {
+                              editHabit(habit.id, editHabitName, editHabitIcon, editHabitDesc);
+                              setEditingHabit(null);
+                            }}
+                            className="flex-1 bg-rose-700 text-white text-xs py-2 rounded-lg"
+                          >
+                            저장
+                          </button>
+                          <button onClick={() => setEditingHabit(null)} className="px-4 text-xs text-stone-500">
+                            취소
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+                  
+                  return (
+                    <div key={habit.id} className={`rounded-xl border transition-all ${
+                      checked ? "bg-rose-50/50 border-rose-200" : "bg-white border-stone-200"
+                    }`}>
+                      <div className="flex items-center gap-3 p-3">
+                        <button
+                          onClick={() => !habitEditMode && toggleHabit(habit.id)}
+                          disabled={habitEditMode}
+                          className={`w-5 h-5 rounded-md border-2 flex items-center justify-center flex-shrink-0 ${
+                            checked ? "bg-rose-700 border-rose-700" : "border-stone-300 bg-white"
+                          } ${habitEditMode ? "opacity-60" : ""}`}
+                        >
+                          {checked && <Check size={12} className="text-white" strokeWidth={3} />}
+                        </button>
+                        <Icon size={16} className={checked && !habitEditMode ? "text-rose-700" : "text-stone-400"} />
+                        <div className={`text-sm font-medium flex-1 ${checked && !habitEditMode ? "text-stone-500 line-through" : "text-stone-900"}`}>
+                          {habit.name}
+                        </div>
+                        
+                        {habit.description && !habitEditMode && (
+                          <button
+                            onClick={() => setExpandedHabit(expandedHabit === habit.id ? null : habit.id)}
+                            className="text-[10px] text-rose-700 bg-rose-50 px-2 py-1 rounded-full flex items-center gap-0.5 hover:bg-rose-100"
+                            title="설명 보기"
+                          >
+                            {expandedHabit === habit.id ? "▲" : "?"}
+                          </button>
+                        )}
+                        
+                        {habitEditMode && (
+                          <div className="flex gap-1">
+                            <button
+                              onClick={() => {
+                                setEditingHabit(habit.id);
+                                setEditHabitName(habit.name);
+                                setEditHabitIcon(habit.iconName);
+                                setEditHabitDesc(habit.description || "");
+                              }}
+                              className="text-xs px-2 py-1 bg-stone-100 rounded-md flex items-center gap-1"
+                            >
+                              <Pencil size={11} />
+                            </button>
+                            <button
+                              onClick={() => deleteHabit(habit.id)}
+                              className="text-xs px-2 py-1 bg-rose-50 text-rose-700 rounded-md flex items-center gap-1"
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      
+                      {expandedHabit === habit.id && habit.description && !habitEditMode && (
+                        <div className="px-3 pb-3 pt-1">
+                          <div className="bg-white border border-rose-100 rounded-lg p-3 text-xs text-stone-700 leading-relaxed whitespace-pre-line">
+                            {habit.description}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                
+                {/* 습관 추가 */}
+                {habitEditMode && (
+                  <div className="mt-3">
+                    {showAddHabit ? (
+                      <div className="p-3 bg-stone-50 rounded-xl space-y-2">
+                        <input
+                          value={newHabitName}
+                          onChange={(e) => setNewHabitName(e.target.value)}
+                          placeholder="새 습관 (예: 명상 5분)"
+                          className="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg"
+                        />
+                        <textarea
+                          value={newHabitDesc}
+                          onChange={(e) => setNewHabitDesc(e.target.value)}
+                          placeholder="설명 (선택) - 어떻게 하는 건지 등"
+                          className="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg resize-none"
+                          rows={2}
+                        />
+                        <div>
+                          <div className="text-xs text-stone-500 mb-1.5">아이콘 선택</div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {ICON_OPTIONS.map(name => {
+                              const IconComp = ICON_MAP[name];
+                              return (
+                                <button
+                                  key={name}
+                                  onClick={() => setNewHabitIcon(name)}
+                                  className={`p-2 border rounded-lg ${
+                                    newHabitIcon === name ? "bg-rose-100 border-rose-300" : "bg-white border-stone-300"
+                                  }`}
+                                >
+                                  <IconComp size={14} />
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                        <div className="flex gap-2">
+                          <button onClick={addHabit} className="flex-1 bg-rose-700 text-white text-xs py-2 rounded-lg">
+                            추가
+                          </button>
+                          <button onClick={() => {
+                            setShowAddHabit(false);
+                            setNewHabitName("");
+                            setNewHabitDesc("");
+                          }} className="px-4 text-xs text-stone-500">
+                            취소
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        onClick={() => setShowAddHabit(true)}
+                        className="w-full py-2 border-2 border-dashed border-stone-300 rounded-lg text-sm text-stone-500 flex items-center justify-center gap-1"
+                      >
+                        <Plus size={14} /> 새 습관 추가
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+            
+            <div className="bg-white rounded-2xl p-5 border border-stone-200">
+              <h2 className="font-medium text-stone-900 mb-4">📌 항상 의식할 것들</h2>
+              
+              {/* 자세 */}
+              <div>
+                <div className="text-xs font-medium text-rose-700 uppercase tracking-wider mb-2">자세</div>
+                <div className="space-y-2 text-sm text-stone-700">
+                  <div className="flex gap-2"><span className="text-rose-700">①</span><span><b>모니터 눈높이</b> 맞추기 (노트북 거치대 필수)</span></div>
+                  <div className="flex gap-2"><span className="text-rose-700">②</span><span><b>어깨 펴고 쇄골 내놓기</b> - 사진발 결정 요소</span></div>
+                  <div className="flex gap-2"><span className="text-rose-700">③</span><span><b>견갑골 내리기</b> - 승모근 솟지 않게</span></div>
+                  <div className="flex gap-2"><span className="text-rose-700">④</span><span><b>하복부에 힘주고 등 펴기</b> · 복식호흡 + 스마일 😊</span></div>
+                </div>
+              </div>
+              
+              {/* 작업 리듬 */}
+              <div className="mt-5 pt-5 border-t border-stone-100">
+                <div className="text-xs font-medium text-rose-700 uppercase tracking-wider mb-2">작업 리듬</div>
+                <div className="bg-gradient-to-r from-rose-50 to-amber-50 border border-rose-100 rounded-xl p-3.5 flex items-center gap-3">
+                  <div className="text-2xl">⏱️</div>
+                  <div className="flex-1">
+                    <div className="font-medium text-stone-900 text-sm">50분 일 → 10분 휴식</div>
+                    <div className="text-xs text-stone-600 mt-0.5">스트레칭 · 물 한 잔 · 잠시 쉬어주기</div>
+                  </div>
+                </div>
+              </div>
+              
+              {/* 시간표 */}
+              <div className="mt-5 pt-5 border-t border-stone-100">
+                <div className="text-xs font-medium text-rose-700 uppercase tracking-wider mb-3">하루 시간표</div>
+                <div>
+                  {[
+                    { time: "오전 9시 - 12시", activity: "일하기", emoji: "💼", color: "bg-rose-400" },
+                    { time: "오후 12시", activity: "점심", emoji: "🍽", color: "bg-amber-400" },
+                    { time: "오후 2시 - 9시", activity: "공부하기", emoji: "📚", color: "bg-rose-400" },
+                    { time: "오후 9시 - 10시", activity: "스피릿충전", emoji: "✨", color: "bg-rose-600" },
+                  ].map((item, i, arr) => (
+                    <div key={i} className="flex gap-3">
+                      <div className="flex flex-col items-center">
+                        <div className={`w-2.5 h-2.5 rounded-full ${item.color} mt-1.5`} />
+                        {i < arr.length - 1 && <div className="w-px flex-1 bg-stone-200 my-1" />}
+                      </div>
+                      <div className="flex-1 pb-3">
+                        <div className="text-xs text-stone-500">{item.time}</div>
+                        <div className="text-sm text-stone-900 font-medium flex items-center gap-1.5">
+                          <span>{item.emoji}</span>
+                          <span>{item.activity}</span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+            
+            <div className="bg-gradient-to-br from-rose-50 to-stone-50 rounded-2xl p-5 border border-rose-100">
+              <div className="text-xs text-rose-700 font-medium mb-2 uppercase tracking-wider">기억하기</div>
+              <div className="text-sm text-stone-700 leading-relaxed">
+                체중 숫자보다 <b>거울과 사진의 변화</b>가 진짜 결과예요.
+                CEO 브랜딩 + 의류 모델 모두 <b>"실제 입어보는 신뢰"</b>가 강점이에요.
+              </div>
+            </div>
+          </div>
+        )}
+        
+      </div>
+    </div>
+  );
+}
+
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(<ModelPlan />);
+</script>
+</body>
+</html>
